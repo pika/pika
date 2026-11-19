@@ -1,7 +1,10 @@
 """Tests for pika.channel.ContentFrameAssembler."""
 
+import contextlib
+import io
 import marshal
 import unittest
+from unittest import mock
 
 from pika import channel, exceptions, frame, spec
 
@@ -20,8 +23,8 @@ class ContentFrameAssemblerTests(unittest.TestCase):
     def test_init_seen_so_far(self):
         self.assertEqual(self.obj._seen_so_far, 0)
 
-    def test_init_body_fragments(self):
-        self.assertEqual(self.obj._body_fragments, [])
+    def test_init_body_accumulator(self):
+        self.assertIsNone(self.obj._body)
 
     def test_process_with_basic_deliver(self):
         value = frame.Method(1, spec.Basic.Deliver())
@@ -40,7 +43,7 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         self.obj.process(value)
         value = frame.Body(1, b'abc123')
         self.obj.process(value)
-        self.assertEqual(self.obj._body_fragments, [value.fragment])
+        self.assertIs(self.obj._body, value.fragment)
 
     def test_process_with_full_message(self):
         method_frame = frame.Method(1, spec.Basic.Deliver())
@@ -50,6 +53,26 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         body_frame = frame.Body(1, b'abc123')
         response = self.obj.process(body_frame)
         self.assertEqual(response, (method_frame, header_frame, b'abc123'))
+
+    def test_process_with_three_body_frames_returns_immutable_bytes(self):
+        method_frame = frame.Method(1, spec.Basic.Deliver())
+        self.obj.process(method_frame)
+        header_frame = frame.Header(1, 6, spec.BasicProperties())
+        self.obj.process(header_frame)
+        self.obj.process(frame.Body(1, b'ab'))
+        self.obj.process(frame.Body(1, b'cd'))
+        response = self.obj.process(frame.Body(1, b'ef'))
+        self.assertEqual(response, (method_frame, header_frame, b'abcdef'))
+        self.assertIsInstance(response[2], bytes)
+
+    def test_second_body_frame_allocates_the_whole_body(self):
+        self.obj.process(frame.Method(1, spec.Basic.Deliver()))
+        self.obj.process(frame.Header(1, 1000, spec.BasicProperties()))
+        self.obj.process(frame.Body(1, b'ab'))
+        self.obj.process(frame.Body(1, b'cd'))
+        self.assertEqual(len(self.obj._body.getvalue()), 1000)
+        response = self.obj.process(frame.Body(1, b'e' * 996))
+        self.assertEqual(response[2], b'abcd' + b'e' * 996)
 
     def test_process_with_body_frame_six_bytes(self):
         method_frame = frame.Method(1, spec.Basic.Deliver())
@@ -68,6 +91,24 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         body_frame = frame.Body(1, b'abcd1234')
         self.assertRaises(exceptions.BodyTooLongError, self.obj.process,
                           body_frame)
+
+    def test_oversized_body_fragment_fails_before_accumulator_growth(self):
+        method_frame = frame.Method(1, spec.Basic.Deliver())
+        self.obj.process(method_frame)
+        header_frame = frame.Header(1, 6, spec.BasicProperties())
+        self.obj.process(header_frame)
+        self.obj.process(frame.Body(1, b'abc'))
+
+        with contextlib.ExitStack() as stack:
+            buffer = stack.enter_context(
+                mock.patch('pika.channel.io.BytesIO', wraps=io.BytesIO))
+            raised = stack.enter_context(
+                self.assertRaises(exceptions.BodyTooLongError))
+            self.obj.process(frame.Body(1, b'defgh'))
+
+        self.assertEqual((8, 6), raised.exception.args)
+        buffer.assert_not_called()
+        self.assertEqual(8, self.obj._seen_so_far)
 
     def test_process_with_unexpected_frame_type(self):
         value = frame.Method(1, spec.Basic.Qos())
@@ -104,7 +145,7 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         self.obj._reset()
         self.assertEqual(self.obj._seen_so_far, 0)
 
-    def test_reset_body_fragments(self):
+    def test_reset_body_accumulator(self):
         method_frame = frame.Method(1, spec.Basic.Deliver())
         self.obj.process(method_frame)
         header_frame = frame.Header(1, 10, spec.BasicProperties())
@@ -112,7 +153,7 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         body_frame = frame.Body(1, b'abc123')
         self.obj.process(body_frame)
         self.obj._reset()
-        self.assertEqual(self.obj._body_fragments, [])
+        self.assertIsNone(self.obj._body)
 
     def test_ascii_bytes_body_instance(self):
         method_frame = frame.Method(1, spec.Basic.Deliver())
