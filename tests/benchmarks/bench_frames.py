@@ -17,8 +17,8 @@ _DELIVER_BYTES = _DELIVER.marshal()
 _HEADER = frame.Header(1, 1024, w.PROPERTIES)
 _HEADER_BYTES = _HEADER.marshal()
 _BODY_BYTES = {
-    name: frame.Body(1, w.body(min(size, w.BODY_MAX_LENGTH))).marshal()
-    for name, size in w.SIZES.items()
+    name: frame.Body(1, w.body(size)).marshal()
+    for name, size in (('1KiB', 1024), ('max', w.BODY_MAX_LENGTH))
 }
 
 
@@ -43,7 +43,7 @@ def test_decode_header_frame(benchmark):
     assert value.properties.headers == w.HEADERS
 
 
-@pytest.mark.parametrize('size', list(w.SIZES))
+@pytest.mark.parametrize('size', list(_BODY_BYTES))
 def test_decode_body_frame(benchmark, size):
     raw = bytearray(_BODY_BYTES[size])
     consumed, value = benchmark(frame.decode_frame, raw)

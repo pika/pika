@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import datetime
+import decimal
+
 from pika import frame, spec
 
 #: `Connection._body_max_length` at the default `frame_max`.
@@ -10,7 +13,7 @@ BODY_MAX_LENGTH = spec.FRAME_MAX_SIZE - spec.FRAME_HEADER_SIZE - spec.FRAME_END_
 #: A single-frame and a multi-frame body.
 SIZES = {'1KiB': 1024, '1MiB': 1024 * 1024}
 
-#: A typical application header table, with a nested table and an array.
+#: A typical application header table, covering each field type pika encodes.
 HEADERS = {
     'x-trace-id': '4bf92f3577b34da6a3ce929d0e0e4736',
     'x-span-id': '00f067aa0ba902b7',
@@ -21,6 +24,13 @@ HEADERS = {
         'ts': 1764460800,
     },
     'x-tags': ['priority', 'invoice'],
+    'x-amount': decimal.Decimal('12.50'),
+    'x-sent-at': datetime.datetime(2026, 11, 30, tzinfo=datetime.timezone.utc),
+    'x-signature': b'\x8f\x1e\x03\xa4',
+    'x-score': 0.75,
+    'x-replay': False,
+    'x-sequence': 2**40,
+    'x-parent-id': None,
 }
 
 PROPERTIES = spec.BasicProperties(
