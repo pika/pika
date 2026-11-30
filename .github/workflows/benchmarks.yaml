@@ -1,0 +1,46 @@
+name: benchmarks
+
+# CodSpeed comments per-benchmark deltas against `main` on pull requests.
+# See docs/internal/benchmarks.md.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  # Lets a maintainer rebuild the `main` baseline.
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  codspeed:
+    name: CodSpeed benchmarks
+    runs-on: ubuntu-latest
+    # OIDC upload, so no `CODSPEED_TOKEN` secret.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          # Simulation counts instructions, so one version is enough.
+          python-version: '3.14'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install hatch
+          hatch env create bench
+      - name: Run benchmarks
+        uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
+        with:
+          mode: simulation,memory
+          run: hatch run bench:run
