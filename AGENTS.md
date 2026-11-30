@@ -20,6 +20,7 @@ pika/spec.py            # auto-generated AMQP spec (see below)
 tests/unit/             # unit tests
 tests/acceptance/       # acceptance tests (require a running RabbitMQ)
 tests/typing/           # type-checker fixtures (checked by hatch run typecheck)
+tests/benchmarks/       # CodSpeed microbenchmarks (hatch run bench:run)
 utils/codegen.py        # code generator for pika/spec.py
 utils/regen_spec.py     # regenerate/verify pika/spec.py (hatch run spec-regen)
 utils/measure_close_loss.py  # reproduces the close-loss figures in the docs
@@ -172,6 +173,7 @@ Read the relevant page before changing that area.
 
 - `docs/internal/release.md` - how a release is driven and verified, the designs that were tried and rejected, why `RELEASE.md` states only the procedure, and the two known gaps.
 - `docs/internal/docs-site.md` - runbooks for the published site that are not part of cutting a release: standing it up, the ReadTheDocs redirects, rebuilding `gh-pages`, and pruning pre-release versions.
+- `docs/internal/benchmarks.md` - the CodSpeed microbenchmarks that report on pull requests, why they count instructions and trace allocations instead of timing a broker, and the invariants a new benchmark keeps.
 - `docs/internal/thread-safe-connection.md` - how `pika.Connection` dispatches callbacks, the back-pressure that bounds it and its publishers, the broker measurements behind the publisher-confirm contract, and what a close guarantees: the cancel-drain-close order, why every wait is bounded by liveness rather than a clock, and where this diverges from the Java client.
 
 ## Code style
