@@ -181,6 +181,18 @@ rabbitmq = "docker run --name pika-rabbitmq --pull always --detach --rm --publis
 # TLS examples. Separate from `rabbitmq` because it mounts the repository.
 rabbitmq-tls = "docker run --name pika-rabbitmq --pull always --detach --rm --publish 5672:5672 --publish 5671:5671 --publish 15672:15672 --volume {root}/.ci/linux/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro --volume {root}/tests/certs:/etc/rabbitmq/certs:ro rabbitmq:management-alpine"
 
+[tool.hatch.envs.bench]
+# See docs/internal/benchmarks.md. pytest-timeout: `--strict-config` rejects `timeout` without it.
+dependencies = [
+    "pytest>=7.0.0",
+    "pytest-codspeed>=4.3",
+    "pytest-timeout",
+]
+
+[tool.hatch.envs.bench.scripts]
+# `bench_*.py` is outside `python_files`, so `hatch run test` skips these.
+run = "pytest tests/benchmarks -o python_files='bench_*.py' --codspeed {args}"
+
 [tool.hatch.envs.examples]
 dependencies = [
     "tornado",
