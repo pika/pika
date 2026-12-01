@@ -257,9 +257,10 @@ class _PublishGate:
     those bytes reach the transport's high-water mark or the transport has paused writing, as the
     RabbitMQ Java and .NET clients make a publisher wait for the socket.
 
-    Two callers are not held, because the wait could not end: the IOLoop thread, which is what
-    drains the backlog, and a pool worker while the IOLoop is blocked feeding a full work queue,
-    since that worker is what has to make room (see `docs/internal/thread-safe-connection.md`).
+    Two callers are not held, because the wait could not end: an IOLoop thread, since this one is
+    what drains the backlog and another one would stop its own connection, and a pool worker while
+    its own connection's IOLoop is blocked feeding a full work queue, since that worker is what has
+    to make room (see `docs/internal/thread-safe-connection.md`).
 
     The IOLoop never blocks on a lock a publisher can hold (#1862): each counter has one writer, so
     it is read without a lock, and the IOLoop only tries the waiters' lock to wake them.
@@ -326,8 +327,11 @@ class _PublishGate:
             finally:
                 self._cond.release()
 
-    def admit(self, nbytes: int, wait: bool,
-              owner: _PublishGate | None) -> bool:
+    def admit(self,
+              nbytes: int,
+              wait: bool,
+              owner: _PublishGate | None,
+              held: bool = True) -> bool:
         """
         Count a publish in, first waiting for room if *wait* is true.
 
@@ -337,6 +341,8 @@ class _PublishGate:
             goes out first.
         :param owner: On a pool worker thread, the gate of the connection that owns the pool,
             which need not be this one; otherwise None.
+        :param held: False on another connection's IOLoop thread, which is counted in like any
+            publisher but never waits, since waiting would stop that connection (#1880).
         :returns: False if the publish must not be sent because the connection is closing or
             closed.
         """
@@ -346,6 +352,8 @@ class _PublishGate:
             self._ioloop_bytes += nbytes
             self._ioloop_count += 1
             return True
+        if not held:
+            return self._state is _GateState.OPEN and self._count_in(nbytes)
         if self._state is _GateState.OPEN and not self._must_wait(owner):
             return self._count_in(nbytes)
         with self._cond:
@@ -440,6 +448,11 @@ class _PublishGate:
         """Return the number and total size of publishes accepted but not yet handed over."""
         return (self._admitted_count + self._ioloop_count - self._handed_count,
                 self._pending_bytes())
+
+
+def _on_an_ioloop_thread() -> bool:
+    """True on the IOLoop thread of any `Connection`."""
+    return getattr(threading.current_thread(), '_pika_ioloop', False)
 
 
 def _pool_owner_gate() -> _PublishGate | None:
@@ -1167,8 +1180,9 @@ class Channel:
         socket is not taking more, as the RabbitMQ Java and .NET clients make a publisher wait
         (#1859).  The wait has no time limit: it ends when there is room or the connection closes.
         During a broker resource alarm only `blocked_connection_timeout`, which defaults to
-        ``None``, closes the connection.  It never waits on the IOLoop thread, nor on any callback
-        thread of this connection while the IOLoop is blocked for room in one of its work queues.
+        ``None``, closes the connection.  It never waits on the IOLoop thread of any connection, nor
+        on a callback thread while its own connection's IOLoop is blocked for room in one of its
+        work queues.
 
         :param exchange: The exchange to publish to.
         :param routing_key: The routing key to publish with.
@@ -1206,7 +1220,8 @@ class Channel:
         if not gate.admit(nbytes,
                           wait=threading.current_thread()
                           is not wrapper._ioloop_thread,
-                          owner=_pool_owner_gate()):
+                          owner=_pool_owner_gate(),
+                          held=not _on_an_ioloop_thread()):
             self._check_not_closed()
             raise ConnectionWrongStateError('connection is closing or closed')
 
@@ -2369,6 +2384,7 @@ class Connection:
             name=f'pika-ioloop-{self._instance_id}',
             daemon=True,
         )
+        self._ioloop_thread._pika_ioloop = True  # type: ignore[attr-defined]
         self._ioloop_thread.start()
 
         # Block the calling thread until the connection is open or fails.
