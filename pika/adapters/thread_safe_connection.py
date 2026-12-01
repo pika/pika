@@ -2424,7 +2424,7 @@ class Connection:
 
         :param contain: Log a step's exception instead of raising it, once the other steps have run.
         """
-        failed: BaseException | None = None
+        failed: Exception | None = None
         for label, step in (
             ('report unsent publishes',
              lambda: self._warn_unsent_publishes(final=True)),
@@ -2433,8 +2433,9 @@ class Connection:
             try:
                 step()
             except Exception as error:
-                LOGGER.exception('Failed to %s after the IOLoop thread ended',
-                                 label)
+                if contain:
+                    LOGGER.exception(
+                        'Failed to %s after the IOLoop thread ended', label)
                 failed = failed or error
         if failed is not None and not contain:
             raise failed
