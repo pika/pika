@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 from pika import frame, spec, validators
 from pika.adapters.select_connection import SelectConnection
 from pika.adapters.utils.io_services_utils import _AsyncTransportBase
-from pika.exceptions import ConnectionWrongStateError, WorkQueueFullError
+from pika.exceptions import AMQPConnectionError, ConnectionWrongStateError, WorkQueueFullError
 
 LOGGER = logging.getLogger(__name__)
 
@@ -299,10 +299,12 @@ class _PublishGate:
     def _pending_bytes(self) -> int:
         return self._admitted_bytes + self._ioloop_bytes - self._handed_bytes
 
-    def _must_wait(self, worker: bool) -> bool:
+    def _must_wait(self, owner: _PublishGate | None) -> bool:
         if self._state in (_GateState.REJECTING, _GateState.CLOSED):
             return False
-        if worker and self._ioloop_blocked:
+        # The worker's own IOLoop, not necessarily this one: it may be blocked handing that
+        # worker work while the worker publishes on another connection (#1872).
+        if owner is not None and owner._ioloop_blocked:
             return False
         return self._writing_paused or self._pending_bytes() >= self._limit
 
@@ -324,7 +326,8 @@ class _PublishGate:
             finally:
                 self._cond.release()
 
-    def admit(self, nbytes: int, wait: bool, worker: bool) -> bool:
+    def admit(self, nbytes: int, wait: bool,
+              owner: _PublishGate | None) -> bool:
         """
         Count a publish in, first waiting for room if *wait* is true.
 
@@ -332,7 +335,8 @@ class _PublishGate:
         :param wait: False on the IOLoop thread, which must never wait for itself.  Such a caller
             is refused only once the connection is closed: what it queues before the close still
             goes out first.
-        :param worker: True on one of the connection's pool workers.
+        :param owner: On a pool worker thread, the gate of the connection that owns the pool,
+            which need not be this one; otherwise None.
         :returns: False if the publish must not be sent because the connection is closing or
             closed.
         """
@@ -342,16 +346,16 @@ class _PublishGate:
             self._ioloop_bytes += nbytes
             self._ioloop_count += 1
             return True
-        if self._state is _GateState.OPEN and not self._must_wait(worker):
+        if self._state is _GateState.OPEN and not self._must_wait(owner):
             return self._count_in(nbytes)
         with self._cond:
             if self._state is not _GateState.OPEN:
                 return False
-            if self._must_wait(worker):
+            if self._must_wait(owner):
                 ident = threading.get_ident()
                 self._waiters[ident] += 1
                 try:
-                    while self._must_wait(worker):
+                    while self._must_wait(owner):
                         self._cond.wait(self._RECHECK_INTERVAL)
                 finally:
                     self._waiters[ident] -= 1
@@ -438,6 +442,14 @@ class _PublishGate:
                 self._pending_bytes())
 
 
+def _pool_owner_gate() -> _PublishGate | None:
+    """Return the publish gate of the connection whose pool runs the calling thread, if any."""
+    owner = getattr(threading.current_thread(), '_pika_pool_owner', None)
+    connection = owner() if owner is not None else None
+    # `getattr`, as in `_BoundedWorkPool.submit`: tests build pools with stand-in owners.
+    return getattr(connection, '_publish_gate', None)
+
+
 class _BoundedWorkPool:
     """
     Single worker thread consuming from a bounded work queue.
@@ -507,7 +519,7 @@ class _BoundedWorkPool:
                     name=self._thread_name,
                     daemon=True,
                 )
-                # Read back by Connection._is_pool_worker_thread (#1761).
+                # Read back by Connection._is_pool_worker_thread and _pool_owner_gate (#1761).
                 self._thread._pika_pool_owner = self._owner  # type: ignore[attr-defined]
                 self._thread.start()
         try:
@@ -1194,7 +1206,7 @@ class Channel:
         if not gate.admit(nbytes,
                           wait=threading.current_thread()
                           is not wrapper._ioloop_thread,
-                          worker=wrapper._is_pool_worker_thread()):
+                          owner=_pool_owner_gate()):
             self._check_not_closed()
             raise ConnectionWrongStateError('connection is closing or closed')
 
@@ -2314,17 +2326,21 @@ class Connection:
             try:
                 self._connection.ioloop.start()
             except BaseException as exc:
-                # Not only Exception: a dead IOLoop must still release blocked publishers.
+                # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
+                # it does not hang forever (#1873).
                 self._publish_gate.close()
-                if not isinstance(exc, Exception):
-                    self._warn_unsent_publishes(final=True)
-                    raise
-                # An unhandled exception in a callback killed the IOLoop.
-                # Wake every blocked caller so they do not hang forever.
-                LOGGER.exception('IOLoop thread crashed')
+                reason: BaseException = exc
+                if isinstance(exc, Exception):
+                    LOGGER.exception('IOLoop thread crashed')
+                else:
+                    # Raised on a caller's thread, a BaseException such as SystemExit would end
+                    # or interrupt that thread instead of reporting the closed connection.
+                    reason = AMQPConnectionError(
+                        f'IOLoop thread ended by {exc!r}')
+                    reason.__cause__ = exc
                 with self._channel_waiters_lock:
                     if self._closed_reason is None:
-                        self._record_closed_reason(exc)
+                        self._record_closed_reason(reason)
                     for evt, err in self._blocking_waiters:
                         if err[0] is None:
                             err[0] = self._closed_reason
@@ -2332,8 +2348,17 @@ class Connection:
                     self._blocking_waiters.clear()
                 # Wake __init__ if it crashed before the connection opened.
                 if not self._connected_event.is_set():
-                    self._connect_error = exc
+                    self._connect_error = reason
                     self._connected_event.set()
+                if not isinstance(exc, Exception):
+                    try:
+                        self._warn_unsent_publishes(final=True)
+                        self._drain_pools_after_ioloop()
+                    except Exception:
+                        # Re-raising `exc` matters more than this cleanup.
+                        LOGGER.exception(
+                            'Cleanup after the IOLoop thread ended failed')
+                    raise
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()
             self._warn_unsent_publishes(final=True)
