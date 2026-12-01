@@ -336,9 +336,9 @@ class _PublishGate:
         Count a publish in, first waiting for room if *wait* is true.
 
         :param nbytes: Size of the publish's marshaled frames.
-        :param wait: False on this connection's IOLoop thread, which must never wait for itself.  Such a caller
-            is refused only once the connection is closed: what it queues before the close still
-            goes out first.
+        :param wait: False on this connection's IOLoop thread, which must never wait for itself.
+            Such a caller is refused only once the connection is closed: what it queues before the
+            close still goes out first.
         :param owner: On a pool worker thread, the gate of the connection that owns the pool,
             which need not be this one; otherwise None.
         :param held: False on another connection's IOLoop thread, which is counted in like any
@@ -354,8 +354,6 @@ class _PublishGate:
             self._ioloop_count += 1
             return True
         if not held:
-            # Refused only once closed, as this connection's own IOLoop is: raising earlier
-            # would end that other connection's IOLoop.
             return self._state is not _GateState.CLOSED and self._count_in(
                 nbytes)
         if self._state is _GateState.OPEN and not self._must_wait(owner):
@@ -2646,7 +2644,8 @@ class Connection:
         *timeout* for other threads blocked in [`basic_publish`][pika.adapters.thread_safe_connection.Channel.basic_publish] to be let through, so they are sent ahead of
         Connection.Close; any still blocked when the budget runs out raise instead (#1859).  From a
         pool worker or the IOLoop thread it does not wait, and they raise at once.  A publish from
-        the IOLoop thread itself is refused only once the connection has closed.
+        an IOLoop thread, this connection's or another's, is refused only once the connection has
+        closed.
 
         It then waits up to the remainder of *timeout* for the IOLoop thread to finish.  If the
         thread is still alive after the timeout (e.g. the broker never sends Connection.CloseOk),

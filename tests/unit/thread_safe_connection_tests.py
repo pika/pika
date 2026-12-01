@@ -383,6 +383,8 @@ class PublishGateTests(unittest.TestCase):
         self.assertEqual((gate._admitted_bytes, gate._ioloop_bytes), (10, 0))
         gate.start_closing()
         self.assertTrue(gate.admit(10, True, None, held=False))
+        gate.reject_waiters()
+        self.assertTrue(gate.admit(10, True, None, held=False))
         gate.close()
         self.assertFalse(gate.admit(10, True, None, held=False))
 
