@@ -2329,44 +2329,39 @@ class Connection:
                 # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
                 # it does not hang forever (#1873).
                 reason: BaseException = exc
-                if isinstance(exc, Exception):
-                    LOGGER.exception('IOLoop thread crashed')
-                else:
-                    # Raised on a caller's thread, a BaseException such as SystemExit would end
-                    # or interrupt that thread instead of reporting the closed connection.
-                    reason = AMQPConnectionError(
-                        f'IOLoop thread ended by {exc!r}')
-                    reason.__cause__ = exc
-                with self._channel_waiters_lock:
-                    if self._closed_reason is None:
-                        self._record_closed_reason(reason)
-                    for evt, err in self._blocking_waiters:
-                        if err[0] is None:
-                            err[0] = self._closed_reason
-                        evt.set()
-                    self._blocking_waiters.clear()
-                # After the reason, so a publisher it releases raises that reason (#1881).
-                self._publish_gate.close()
+                try:
+                    if isinstance(exc, Exception):
+                        LOGGER.exception('IOLoop thread crashed')
+                    else:
+                        # Raised on a caller's thread, a BaseException such as SystemExit would
+                        # end or interrupt that thread instead of reporting the closed connection.
+                        reason = AMQPConnectionError(
+                            f'IOLoop thread ended by {exc!r}')
+                        reason.__cause__ = exc
+                    # Recording the reason closes the gate, so a publisher it releases raises
+                    # the reason (#1881).
+                    with self._channel_waiters_lock:
+                        if self._closed_reason is None:
+                            self._record_closed_reason(reason)
+                        for evt, err in self._blocking_waiters:
+                            if err[0] is None:
+                                err[0] = self._closed_reason
+                            evt.set()
+                        self._blocking_waiters.clear()
+                finally:
+                    # Releases blocked publishers even if recording the reason failed.
+                    self._publish_gate.close()
                 # Wake __init__ if it crashed before the connection opened.
                 if not self._connected_event.is_set():
                     self._connect_error = reason
                     self._connected_event.set()
                 if not isinstance(exc, Exception):
-                    # Each step apart, so one failing does not skip the other; re-raising `exc`
-                    # matters more than either.
-                    for cleanup in (
-                            lambda: self._warn_unsent_publishes(final=True),
-                            self._drain_pools_after_ioloop):
-                        try:
-                            cleanup()
-                        except Exception:
-                            LOGGER.exception(
-                                'Cleanup after the IOLoop thread ended failed')
+                    # Re-raising `exc` matters more than the cleanup.
+                    self._clean_up_after_ioloop(contain=True)
                     raise
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()
-            self._warn_unsent_publishes(final=True)
-            self._drain_pools_after_ioloop()
+            self._clean_up_after_ioloop(contain=False)
 
         self._ioloop_thread = threading.Thread(
             target=_run_ioloop,
@@ -2422,6 +2417,27 @@ class Connection:
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
             self._user_on_close_callback(_connection, reason)
+
+    def _clean_up_after_ioloop(self, contain: bool) -> None:
+        """
+        Report the publishes the IOLoop left unsent, then drain the pools, each step on its own.
+
+        :param contain: Log a step's exception instead of raising it, once the other steps have run.
+        """
+        failed: BaseException | None = None
+        for label, step in (
+            ('report unsent publishes',
+             lambda: self._warn_unsent_publishes(final=True)),
+            ('drain the pools', self._drain_pools_after_ioloop),
+        ):
+            try:
+                step()
+            except Exception as error:
+                LOGGER.exception('Failed to %s after the IOLoop thread ended',
+                                 label)
+                failed = failed or error
+        if failed is not None and not contain:
+            raise failed
 
     def _drain_pools_after_ioloop(self) -> None:
         """
