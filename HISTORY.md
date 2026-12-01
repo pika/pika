@@ -18,7 +18,7 @@ In 1.5.0, pika accepted an inbound frame up to `max_inbound_message_body_size` (
 
 ### Received headers may nest at most 32 levels deep
 
-In 1.5.0, pika decoded received field tables and arrays to any depth: message headers nested a few hundred levels deep raised `RecursionError` and closed the connection, and anything shallower was delivered. In 1.5.1, a table or array nested more than 32 levels deep is refused, the limit the RabbitMQ Java client uses. A delivery to an active consumer whose headers exceed it is logged and, unless its consumer uses `auto_ack`, rejected without requeueing, so it goes to the queue's dead-letter exchange if one is configured and is dropped otherwise; the connection stays open. A `basic_get` reply or returned message nested that deeply closes the connection, as a malformed frame does.
+In 1.5.0, pika decoded received field tables and arrays to any depth: message headers nested a few hundred levels deep raised `RecursionError` and closed the connection, and anything shallower was delivered. In 1.5.1, a table or array nested more than 32 levels deep is refused, the limit the RabbitMQ Java client uses. A delivery to an active consumer whose headers exceed it is logged and, unless its consumer uses `auto_ack`, rejected without requeueing, so it goes to the queue's dead-letter exchange if one is configured and is dropped otherwise; with `auto_ack`, it is lost. The connection stays open. A `basic_get` reply or returned message nested that deeply closes the connection, as a malformed frame does.
 
 ### Connection parameters that carry TLS options can be deep-copied
 

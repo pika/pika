@@ -2608,7 +2608,7 @@ class Connection:
         the IOLoop is force-stopped via ``add_callback_threadsafe`` and joined once more under a
         second *timeout* budget.  A worker still draining when that budget expires is left to finish
         on its own (it is a daemon thread), so a wedged delivery callback cannot hang ``close``
-        indefinitely.  Publishes the close leaves unsent, by force-stopping or by racing it, are dropped and logged in a WARNING with how many.
+        indefinitely.  Publishes the close leaves unsent, by force-stopping or by racing it, are dropped and logged: one WARNING counts those still queued, and a publish that reaches a closing channel gets a WARNING of its own.
 
         Safe to call from any thread including the IOLoop thread itself (e.g. from within a channel
         callback).  When called from the IOLoop thread the close is initiated synchronously and the
