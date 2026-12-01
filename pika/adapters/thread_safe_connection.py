@@ -2328,7 +2328,6 @@ class Connection:
             except BaseException as exc:
                 # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
                 # it does not hang forever (#1873).
-                self._publish_gate.close()
                 reason: BaseException = exc
                 if isinstance(exc, Exception):
                     LOGGER.exception('IOLoop thread crashed')
@@ -2346,18 +2345,23 @@ class Connection:
                             err[0] = self._closed_reason
                         evt.set()
                     self._blocking_waiters.clear()
+                # After the reason, so a publisher it releases raises that reason (#1881).
+                self._publish_gate.close()
                 # Wake __init__ if it crashed before the connection opened.
                 if not self._connected_event.is_set():
                     self._connect_error = reason
                     self._connected_event.set()
                 if not isinstance(exc, Exception):
-                    try:
-                        self._warn_unsent_publishes(final=True)
-                        self._drain_pools_after_ioloop()
-                    except Exception:
-                        # Re-raising `exc` matters more than this cleanup.
-                        LOGGER.exception(
-                            'Cleanup after the IOLoop thread ended failed')
+                    # Each step apart, so one failing does not skip the other; re-raising `exc`
+                    # matters more than either.
+                    for cleanup in (
+                            lambda: self._warn_unsent_publishes(final=True),
+                            self._drain_pools_after_ioloop):
+                        try:
+                            cleanup()
+                        except Exception:
+                            LOGGER.exception(
+                                'Cleanup after the IOLoop thread ended failed')
                     raise
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()

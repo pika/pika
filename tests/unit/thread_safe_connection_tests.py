@@ -4905,6 +4905,40 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         thread.join(timeout=5)
         self.assertEqual(result, [False])
 
+    def test_the_dead_ioloop_records_the_reason_before_releasing_publishers(
+            self):
+        # A publisher the gate releases checks for the reason at once, so the
+        # reason has to be set by the time the gate first closes.
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        gate = conn._publish_gate
+        close = gate.close
+        reasons_at_close = []
+
+        def recording_close():
+            reasons_at_close.append(conn._closed_reason)
+            close()
+
+        with patch.object(gate, 'close',
+                          recording_close), self.assertRaises(SystemExit):
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        self.assertIsInstance(reasons_at_close[0], AMQPConnectionError)
+
+    def test_a_failed_unsent_publish_warning_still_drains_the_pools(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(conn,
+                             '_warn_unsent_publishes',
+                             side_effect=RuntimeError('warning failed')))
+            drain = stack.enter_context(
+                patch.object(conn, '_drain_pools_after_ioloop'))
+            stack.enter_context(
+                self.assertLogs('pika.adapters.thread_safe_connection',
+                                'ERROR'))
+            stack.enter_context(self.assertRaises(SystemExit))
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        drain.assert_called_once_with()
+
     def test_close_schedules_close_and_joins_thread(self):
         conn, mock_conn, mock_ioloop = self._make_connection()
         conn._ioloop_thread = MagicMock()
