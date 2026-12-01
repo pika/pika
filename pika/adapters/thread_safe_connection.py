@@ -336,13 +336,14 @@ class _PublishGate:
         Count a publish in, first waiting for room if *wait* is true.
 
         :param nbytes: Size of the publish's marshaled frames.
-        :param wait: False on the IOLoop thread, which must never wait for itself.  Such a caller
+        :param wait: False on this connection's IOLoop thread, which must never wait for itself.  Such a caller
             is refused only once the connection is closed: what it queues before the close still
             goes out first.
         :param owner: On a pool worker thread, the gate of the connection that owns the pool,
             which need not be this one; otherwise None.
         :param held: False on another connection's IOLoop thread, which is counted in like any
-            publisher but never waits, since waiting would stop that connection (#1880).
+            publisher but never waits, since waiting would stop that connection, and is refused
+            only once this one is closed (#1880).
         :returns: False if the publish must not be sent because the connection is closing or
             closed.
         """
@@ -353,7 +354,10 @@ class _PublishGate:
             self._ioloop_count += 1
             return True
         if not held:
-            return self._state is _GateState.OPEN and self._count_in(nbytes)
+            # Refused only once closed, as this connection's own IOLoop is: raising earlier
+            # would end that other connection's IOLoop.
+            return self._state is not _GateState.CLOSED and self._count_in(
+                nbytes)
         if self._state is _GateState.OPEN and not self._must_wait(owner):
             return self._count_in(nbytes)
         with self._cond:

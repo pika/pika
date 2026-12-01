@@ -382,6 +382,8 @@ class PublishGateTests(unittest.TestCase):
         # Counted as a publisher, not on the IOLoop-only counters.
         self.assertEqual((gate._admitted_bytes, gate._ioloop_bytes), (10, 0))
         gate.start_closing()
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        gate.close()
         self.assertFalse(gate.admit(10, True, None, held=False))
 
     def test_holds_a_worker_while_only_another_ioloop_is_blocked(self):
