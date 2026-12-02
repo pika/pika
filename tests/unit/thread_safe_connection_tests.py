@@ -375,6 +375,19 @@ class PublishGateTests(unittest.TestCase):
         with own.ioloop_blocked():
             self.assert_admitted(thread, result)
 
+    def test_never_holds_another_connections_ioloop_thread(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        # Counted as a publisher, not on the IOLoop-only counters.
+        self.assertEqual((gate._admitted_bytes, gate._ioloop_bytes), (10, 0))
+        gate.start_closing()
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        gate.reject_waiters()
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        gate.close()
+        self.assertFalse(gate.admit(10, True, None, held=False))
+
     def test_holds_a_worker_while_only_another_ioloop_is_blocked(self):
         gate, own = _PublishGate(100), _PublishGate(100)
         gate.set_writing_paused(True)
@@ -1381,6 +1394,24 @@ class ChannelTests(unittest.TestCase):
             publisher.join(timeout=5)
             self.assertFalse(publisher.is_alive(),
                              'a pool worker waited for a blocked IOLoop')
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_on_another_connections_ioloop_does_not_wait(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        self.addCleanup(gate.close)  # releases the publisher if the test fails
+
+        def publish_as_other_ioloop():
+            threading.current_thread()._pika_ioloop = True
+            ch.basic_publish('ex', 'rk', b'body')
+
+        publisher = threading.Thread(target=publish_as_other_ioloop,
+                                     daemon=True)
+        publisher.start()
+        publisher.join(timeout=5)
+        self.assertFalse(publisher.is_alive(),
+                         "another connection's IOLoop waited at the gate")
         wrapper._schedule_unchecked.assert_called_once()
 
     def test_basic_publish_on_another_connections_worker_follows_that_ioloop(
@@ -4724,6 +4755,10 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         mock_ioloop.add_callback_threadsafe.assert_called_once()
         self.assertFalse(_admit(conn._publish_gate),
                          'a publish after close() started was admitted')
+
+    def test_the_ioloop_thread_is_marked_for_the_gate(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        self.assertIs(conn._ioloop_thread._pika_ioloop, True)
 
     def test_a_pool_worker_publishes_with_its_own_connections_gate(self):
         conn, _mock_conn, _mock_ioloop = self._make_connection()
