@@ -19,10 +19,18 @@ _STREAM_COUNT = {'1KiB': 200, '1MiB': 4}
 
 @pytest.mark.parametrize('size', list(w.SIZES))
 def test_marshal_publish(benchmark, size):
-    content = (w.PROPERTIES, w.body(w.SIZES[size]))
+    payload = w.body(w.SIZES[size])
     frames = benchmark(connection.Connection._marshal_message, _FAKE_CONNECTION,
-                       1, w.PUBLISH, content)
-    assert sum(len(f) for f in frames) > w.SIZES[size]
+                       1, w.PUBLISH, (w.PROPERTIES, payload))
+    wire = bytearray(b''.join(frames))
+    offset, decoded = 0, []
+    while offset < len(wire):
+        consumed, value = frame.decode_frame(wire, offset)
+        offset += consumed
+        decoded.append(value)
+    assert isinstance(decoded[0].method, type(w.PUBLISH))
+    assert decoded[1].properties.headers == w.HEADERS
+    assert b''.join(bytes(f.fragment) for f in decoded[2:]) == payload
 
 
 def _consume(stream: bytearray) -> int:
