@@ -2200,6 +2200,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#151-2026-12-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5.1 (2026-12-02)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#150-2026-11-17" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2865,6 +2876,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#151-2026-12-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5.1 (2026-12-02)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#150-2026-11-17" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3375,6 +3397,58 @@
 <p>Two properties of the generated code account for it. Every generated constructor defaults its arguments to <code>None</code>, so fields are optional even though a frame off the wire always carries them. And AMQP <code>shortstr</code> has no declared encoding, so pika falls back to raw <code>bytes</code> on invalid UTF-8, making <code>routing_key</code>, <code>exchange</code> and <code>consumer_tag</code> all <code>str | bytes | None</code>.</p>
 <p>The errors are accurate and the annotations are an improvement, so nothing here should be reverted. The FAQ covers the narrowing idioms: https://pika.github.io/pika/latest/faq/</p>
 <p><code>pyright</code> users see little change, since it reported most of these already.</p>
+<h2 id="151-2026-12-02"><a href="https://github.com/pika/pika/tree/1.5.1">1.5.1</a> (2026-12-02)<a class="headerlink" href="#151-2026-12-02" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/pika/pika/compare/1.5.0...1.5.1">Full Changelog</a></p>
+<p><strong>Implemented enhancements:</strong></p>
+<ul>
+<li>Make <code>SSLOptions</code> deep-copyable so parameters with TLS can be copied <a href="https://github.com/pika/pika/issues/1845">#1845</a></li>
+</ul>
+<p><strong>Fixed bugs:</strong></p>
+<ul>
+<li>Limit how deeply received field tables and arrays may nest <a href="https://github.com/pika/pika/security/advisories/GHSA-hvx6-xjcv-pww2">GHSA-hvx6-xjcv-pww2</a></li>
+<li>Limit inbound frames to the negotiated <code>frame_max</code> <a href="https://github.com/pika/pika/security/advisories/GHSA-g795-v3qr-45v3">GHSA-g795-v3qr-45v3</a></li>
+<li>Record the close reason before a dead IOLoop releases publishers <a href="https://github.com/pika/pika/pull/1884">#1884</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Never hold another connection's IOLoop thread at the publish gate <a href="https://github.com/pika/pika/pull/1883">#1883</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Record the close reason before releasing publishers when the IOLoop thread dies <a href="https://github.com/pika/pika/issues/1881">#1881</a></li>
+<li>Publishing from one <code>pika.Connection</code> IOLoop on another can block that IOLoop <a href="https://github.com/pika/pika/issues/1880">#1880</a></li>
+<li>Release RPC waiters when <code>SystemExit</code> ends the IOLoop thread <a href="https://github.com/pika/pika/pull/1877">#1877</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Exempt a worker while its own connection's IOLoop is blocked <a href="https://github.com/pika/pika/pull/1876">#1876</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>An IOLoop thread killed by <code>SystemExit</code> or <code>KeyboardInterrupt</code> leaves RPC waiters blocked forever <a href="https://github.com/pika/pika/issues/1873">#1873</a></li>
+<li>A consumer that publishes on another <code>pika.Connection</code> is closed with <code>WorkQueueFullError</code> when that connection blocks <a href="https://github.com/pika/pika/issues/1872">#1872</a></li>
+<li>Stop <code>test_init_timeout_joins_ioloop_thread</code> racing its exit tail <a href="https://github.com/pika/pika/pull/1870">#1870</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Fix the <code>test_init_timeout_joins_ioloop_thread</code> timing flake <a href="https://github.com/pika/pika/issues/1869">#1869</a></li>
+<li>Stop a signal handler deadlocking on the poller's wakeup mutex <a href="https://github.com/pika/pika/pull/1868">#1868</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Make <code>pika.Connection</code> publishers wait for the socket <a href="https://github.com/pika/pika/pull/1866">#1866</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Signal handler that calls <code>close()</code> while publishing deadlocks in <code>wake_threadsafe</code> <a href="https://github.com/pika/pika/issues/1863">#1863</a></li>
+<li>IOLoop can block on the publish gate lock after an interrupted publisher <a href="https://github.com/pika/pika/issues/1862">#1862</a></li>
+<li>A bounded <code>Connection.close()</code> silently drops accepted publishes <a href="https://github.com/pika/pika/issues/1859">#1859</a></li>
+<li>Resolve Windows CI versions whose installers are attached <a href="https://github.com/pika/pika/pull/1858">#1858</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Windows CI picks an Erlang release before its installer is uploaded <a href="https://github.com/pika/pika/issues/1857">#1857</a></li>
+<li>Fix wrong type hint for basic_publish <a href="https://github.com/pika/pika/pull/1849">#1849</a> (<a href="https://github.com/KGuillaume-chaps">KGuillaume-chaps</a>)</li>
+<li>Allow reopening channel numbers from their close callbacks <a href="https://github.com/pika/pika/pull/1847">#1847</a> (<a href="https://github.com/KingEmma7">KingEmma7</a>)</li>
+<li>Make SSLOptions deep-copyable so parameters with TLS can be copied <a href="https://github.com/pika/pika/pull/1846">#1846</a> (<a href="https://github.com/anish-yen">anish-yen</a>)</li>
+<li>Reopening a channel number from its own on-close callback raises <code>ValueError</code> <a href="https://github.com/pika/pika/issues/1841">#1841</a></li>
+</ul>
+<p><strong>Documentation:</strong></p>
+<ul>
+<li>Correct the 1.5.1 upgrade notes <a href="https://github.com/pika/pika/pull/1878">#1878</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Correct the 1.5.1 upgrade notes <a href="https://github.com/pika/pika/issues/1874">#1874</a></li>
+<li>Remove Sphinx roles from the blocking adapter docstrings <a href="https://github.com/pika/pika/pull/1856">#1856</a> (<a href="https://github.com/rawsun007">rawsun007</a>)</li>
+</ul>
+<p><strong>Closed issues:</strong></p>
+<ul>
+<li>Coalesced writes larger than the socket send buffer slow publishing <a href="https://github.com/pika/pika/issues/1864">#1864</a></li>
+</ul>
+<p><strong>Merged pull requests:</strong></p>
+<ul>
+<li>build(deps): bump the github-actions group with 3 updates <a href="https://github.com/pika/pika/pull/1871">#1871</a> (<a href="https://github.com/apps/dependabot">dependabot[bot]</a>)</li>
+<li>Cap coalesced writes at the socket send buffer <a href="https://github.com/pika/pika/pull/1865">#1865</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Clean up AGENTS.md after a prompt audit <a href="https://github.com/pika/pika/pull/1855">#1855</a> (<a href="https://github.com/alonfaraj">alonfaraj</a>)</li>
+<li>Batch small outbound socket writes <a href="https://github.com/pika/pika/pull/1854">#1854</a> (<a href="https://github.com/PLPeeters">PLPeeters</a>)</li>
+<li>Read larger socket chunks within the read budget <a href="https://github.com/pika/pika/pull/1853">#1853</a> (<a href="https://github.com/PLPeeters">PLPeeters</a>)</li>
+<li>Build body frames from <code>memoryview</code> slices without copying <a href="https://github.com/pika/pika/pull/1852">#1852</a> (<a href="https://github.com/PLPeeters">PLPeeters</a>)</li>
+<li>build(deps): bump the github-actions group across 1 directory with 3 updates <a href="https://github.com/pika/pika/pull/1843">#1843</a> (<a href="https://github.com/apps/dependabot">dependabot[bot]</a>)</li>
+</ul>
 <h2 id="150-2026-11-17"><a href="https://github.com/pika/pika/tree/1.5.0">1.5.0</a> (2026-11-17)<a class="headerlink" href="#150-2026-11-17" title="Permanent link">&para;</a></h2>
 <p><a href="https://github.com/pika/pika/compare/1.4.0...1.5.0">Full Changelog</a></p>
 <p><strong>Implemented enhancements:</strong></p>
