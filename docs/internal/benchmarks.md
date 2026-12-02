@@ -6,7 +6,7 @@ Pika has two kinds of performance measurement, and only one runs in CI. It repor
 
 `tests/benchmarks/` holds broker-free benchmarks of the per-message hot paths: frame marshal and decode, field-table encode and decode, `Connection._marshal_message`, decoding a stream of deliveries through `ContentFrameAssembler`, and the same stream fed through `Connection._on_data_available` to a consumer callback in 64KiB reads. `.github/workflows/benchmarks.yaml` runs them on every push to `main` and every pull request, and CodSpeed comments on the pull request with each benchmark's change against `main`.
 
-Run them locally with `hatch run bench:run`. Locally the plugin measures wall time, which is fine for a quick look but not comparable with CI.
+Run them locally with `hatch run bench:run`. Locally the plugin measures wall time, and its "Time (best)" column is off by orders of magnitude for these sub-microsecond calls; divide "Run time" by "Iters" instead, which matches `timeit`. Neither is comparable with CI.
 
 For CPU, CI uses CodSpeed's `simulation` mode, which runs the code under Valgrind and counts instructions and simulated cache misses rather than time. That is why it works on shared GitHub runners, where wall time drifts by tens of percent between runs, and why the workflow uses a single Python version.
 
@@ -19,9 +19,7 @@ Invariants a change must keep:
 - Each benchmark asserts on its result, so a benchmark of a broken path fails instead of getting faster.
 - Files are named `bench_*.py`, which `python_files` does not match, so `hatch run test` skips them and the main matrix does not need `pytest-codspeed`.
 
-`test_marshal_publish` calls `Connection._marshal_message` unbound on a namespace holding only `_body_max_length`. If that method starts reading other connection state, the benchmark fails with an `AttributeError` and needs a fuller stand-in. `test_receive_deliveries` instead uses a real `Connection` with no-op adapter methods and a `Channel` forced open, so it breaks if opening either starts to need a transport.
-
-Wall-time numbers from a broker were rejected for CI: on hosted runners the run-to-run spread is larger than the regressions worth catching.
+`test_marshal_publish` and `test_receive_deliveries` run on stand-ins for a connection, so they fail, rather than measuring less, when the path they time starts to need state or a transport the stand-in lacks.
 
 ## Broker benchmarks
 

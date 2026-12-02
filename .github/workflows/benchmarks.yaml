@@ -13,7 +13,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Per commit on `main`, so a queued baseline is not cancelled by a later merge.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -23,16 +24,12 @@ jobs:
   codspeed:
     name: CodSpeed benchmarks
     runs-on: ubuntu-latest
-    # OIDC upload, so no `CODSPEED_TOKEN` secret.
-    permissions:
-      contents: read
-      id-token: write
+    # A public repository uploads without a token, so the job gets no `id-token`.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          # Simulation counts instructions, so one version is enough.
           python-version: '3.14'
       - name: Install dependencies
         run: |

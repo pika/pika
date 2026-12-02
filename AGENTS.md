@@ -281,6 +281,8 @@ Read the file for detail.
   them from the env breaks `typecheck`.
 - `examples`, a job in `main.yaml` - runs every example against the Linux
   broker with `PIKA_CI_EXAMPLES=true`. It is in the `tests-passed` needs list.
+- `benchmarks.yaml` - CodSpeed microbenchmarks on every push to `main` and pull request; reports
+  only and is not in the `tests-passed` needs list. See `docs/internal/benchmarks.md`.
 - `codegen.yaml` - `spec-check`, not path-filtered, for two reasons: a skipped
   path-filtered job never reports to a required status check, and running
   unconditionally also catches a hand-edited `spec.py`.

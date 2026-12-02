@@ -190,7 +190,6 @@ dependencies = [
 ]
 
 [tool.hatch.envs.bench.scripts]
-# `bench_*.py` is outside `python_files`, so `hatch run test` skips these.
 run = "pytest tests/benchmarks -o python_files='bench_*.py' --codspeed {args}"
 
 [tool.hatch.envs.examples]
