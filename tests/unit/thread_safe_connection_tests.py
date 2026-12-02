@@ -4923,17 +4923,29 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
         self.assertIsInstance(reasons_at_close[0], AMQPConnectionError)
 
-    def test_a_failure_recording_the_reason_still_releases_publishers(self):
+    def test_a_failure_recording_the_reason_still_releases_every_caller(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         thread, result = self._block_a_publisher(conn)
-        with patch.object(
-                conn,
-                '_record_closed_reason',
-                side_effect=RuntimeError(
-                    'recording failed')), self.assertRaises(RuntimeError):
+        woken, err = threading.Event(), [None]
+        with conn._channel_waiters_lock:
+            conn._blocking_waiters.append((woken, err))
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(conn,
+                             '_record_closed_reason',
+                             side_effect=RuntimeError('recording failed')))
+            drain = stack.enter_context(
+                patch.object(conn, '_drain_pools_after_ioloop'))
+            stack.enter_context(
+                self.assertLogs('pika.adapters.thread_safe_connection',
+                                'ERROR'))
+            stack.enter_context(self.assertRaises(SystemExit))
             self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
         thread.join(timeout=5)
         self.assertEqual(result, [False])
+        self.assertTrue(woken.is_set())
+        self.assertIsInstance(err[0], AMQPConnectionError)
+        drain.assert_called_once_with()
 
     def test_a_failed_warning_on_a_normal_exit_still_drains_the_pools(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()

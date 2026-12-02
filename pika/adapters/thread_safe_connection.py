@@ -2329,28 +2329,30 @@ class Connection:
                 # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
                 # it does not hang forever (#1873).
                 reason: BaseException = exc
+                if not isinstance(exc, Exception):
+                    # Raised on a caller's thread, a BaseException such as SystemExit would end or
+                    # interrupt that thread instead of reporting the closed connection.
+                    reason = AMQPConnectionError(
+                        f'IOLoop thread ended by {type(exc).__name__}')
+                    reason.__cause__ = exc
                 try:
                     if isinstance(exc, Exception):
                         LOGGER.exception('IOLoop thread crashed')
-                    else:
-                        # Raised on a caller's thread, a BaseException such as SystemExit would
-                        # end or interrupt that thread instead of reporting the closed connection.
-                        reason = AMQPConnectionError(
-                            f'IOLoop thread ended by {exc!r}')
-                        reason.__cause__ = exc
                     # Recording the reason closes the gate, so a publisher it releases raises
                     # the reason (#1881).
                     with self._channel_waiters_lock:
                         if self._closed_reason is None:
                             self._record_closed_reason(reason)
-                        for evt, err in self._blocking_waiters:
-                            if err[0] is None:
-                                err[0] = self._closed_reason
-                            evt.set()
-                        self._blocking_waiters.clear()
-                finally:
-                    # Releases blocked publishers even if recording the reason failed.
-                    self._publish_gate.close()
+                except Exception:
+                    # Waking every waiter and re-raising `exc` matter more (#1884).
+                    LOGGER.exception('Failed to record the IOLoop close reason')
+                with self._channel_waiters_lock:
+                    for evt, err in self._blocking_waiters:
+                        if err[0] is None:
+                            err[0] = self._closed_reason or reason
+                        evt.set()
+                    self._blocking_waiters.clear()
+                self._publish_gate.close()
                 # Wake __init__ if it crashed before the connection opened.
                 if not self._connected_event.is_set():
                     self._connect_error = reason
