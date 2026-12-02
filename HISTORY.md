@@ -131,6 +131,60 @@ The errors are accurate and the annotations are an improvement, so nothing here 
 
 `pyright` users see little change, since it reported most of these already.
 
+## [1.5.1](https://github.com/pika/pika/tree/1.5.1) (2026-12-02)
+
+[Full Changelog](https://github.com/pika/pika/compare/1.5.0...1.5.1)
+
+**Implemented enhancements:**
+
+- Make `SSLOptions` deep-copyable so parameters with TLS can be copied [\#1845](https://github.com/pika/pika/issues/1845)
+
+**Fixed bugs:**
+
+- Limit how deeply received field tables and arrays may nest [GHSA-hvx6-xjcv-pww2](https://github.com/pika/pika/security/advisories/GHSA-hvx6-xjcv-pww2)
+- Limit inbound frames to the negotiated `frame_max` [GHSA-g795-v3qr-45v3](https://github.com/pika/pika/security/advisories/GHSA-g795-v3qr-45v3)
+- Record the close reason before a dead IOLoop releases publishers [\#1884](https://github.com/pika/pika/pull/1884) ([lukebakken](https://github.com/lukebakken))
+- Never hold another connection's IOLoop thread at the publish gate [\#1883](https://github.com/pika/pika/pull/1883) ([lukebakken](https://github.com/lukebakken))
+- Record the close reason before releasing publishers when the IOLoop thread dies [\#1881](https://github.com/pika/pika/issues/1881)
+- Publishing from one `pika.Connection` IOLoop on another can block that IOLoop [\#1880](https://github.com/pika/pika/issues/1880)
+- Release RPC waiters when `SystemExit` ends the IOLoop thread [\#1877](https://github.com/pika/pika/pull/1877) ([lukebakken](https://github.com/lukebakken))
+- Exempt a worker while its own connection's IOLoop is blocked [\#1876](https://github.com/pika/pika/pull/1876) ([lukebakken](https://github.com/lukebakken))
+- An IOLoop thread killed by `SystemExit` or `KeyboardInterrupt` leaves RPC waiters blocked forever [\#1873](https://github.com/pika/pika/issues/1873)
+- A consumer that publishes on another `pika.Connection` is closed with `WorkQueueFullError` when that connection blocks [\#1872](https://github.com/pika/pika/issues/1872)
+- Stop `test_init_timeout_joins_ioloop_thread` racing its exit tail [\#1870](https://github.com/pika/pika/pull/1870) ([lukebakken](https://github.com/lukebakken))
+- Fix the `test_init_timeout_joins_ioloop_thread` timing flake [\#1869](https://github.com/pika/pika/issues/1869)
+- Stop a signal handler deadlocking on the poller's wakeup mutex [\#1868](https://github.com/pika/pika/pull/1868) ([lukebakken](https://github.com/lukebakken))
+- Make `pika.Connection` publishers wait for the socket [\#1866](https://github.com/pika/pika/pull/1866) ([lukebakken](https://github.com/lukebakken))
+- Signal handler that calls `close()` while publishing deadlocks in `wake_threadsafe` [\#1863](https://github.com/pika/pika/issues/1863)
+- IOLoop can block on the publish gate lock after an interrupted publisher [\#1862](https://github.com/pika/pika/issues/1862)
+- A bounded `Connection.close()` silently drops accepted publishes [\#1859](https://github.com/pika/pika/issues/1859)
+- Resolve Windows CI versions whose installers are attached [\#1858](https://github.com/pika/pika/pull/1858) ([lukebakken](https://github.com/lukebakken))
+- Windows CI picks an Erlang release before its installer is uploaded [\#1857](https://github.com/pika/pika/issues/1857)
+- Fix wrong type hint for basic\_publish [\#1849](https://github.com/pika/pika/pull/1849) ([KGuillaume-chaps](https://github.com/KGuillaume-chaps))
+- Allow reopening channel numbers from their close callbacks [\#1847](https://github.com/pika/pika/pull/1847) ([KingEmma7](https://github.com/KingEmma7))
+- Make SSLOptions deep-copyable so parameters with TLS can be copied [\#1846](https://github.com/pika/pika/pull/1846) ([anish-yen](https://github.com/anish-yen))
+- Reopening a channel number from its own on-close callback raises `ValueError` [\#1841](https://github.com/pika/pika/issues/1841)
+
+**Documentation:**
+
+- Correct the 1.5.1 upgrade notes [\#1878](https://github.com/pika/pika/pull/1878) ([lukebakken](https://github.com/lukebakken))
+- Correct the 1.5.1 upgrade notes [\#1874](https://github.com/pika/pika/issues/1874)
+- Remove Sphinx roles from the blocking adapter docstrings [\#1856](https://github.com/pika/pika/pull/1856) ([rawsun007](https://github.com/rawsun007))
+
+**Closed issues:**
+
+- Coalesced writes larger than the socket send buffer slow publishing [\#1864](https://github.com/pika/pika/issues/1864)
+
+**Merged pull requests:**
+
+- build\(deps\): bump the github-actions group with 3 updates [\#1871](https://github.com/pika/pika/pull/1871) ([dependabot[bot]](https://github.com/apps/dependabot))
+- Cap coalesced writes at the socket send buffer [\#1865](https://github.com/pika/pika/pull/1865) ([lukebakken](https://github.com/lukebakken))
+- Clean up AGENTS.md after a prompt audit [\#1855](https://github.com/pika/pika/pull/1855) ([alonfaraj](https://github.com/alonfaraj))
+- Batch small outbound socket writes [\#1854](https://github.com/pika/pika/pull/1854) ([PLPeeters](https://github.com/PLPeeters))
+- Read larger socket chunks within the read budget [\#1853](https://github.com/pika/pika/pull/1853) ([PLPeeters](https://github.com/PLPeeters))
+- Build body frames from `memoryview` slices without copying [\#1852](https://github.com/pika/pika/pull/1852) ([PLPeeters](https://github.com/PLPeeters))
+- build\(deps\): bump the github-actions group across 1 directory with 3 updates [\#1843](https://github.com/pika/pika/pull/1843) ([dependabot[bot]](https://github.com/apps/dependabot))
+
 ## [1.5.0](https://github.com/pika/pika/tree/1.5.0) (2026-11-17)
 
 [Full Changelog](https://github.com/pika/pika/compare/1.4.0...1.5.0)
