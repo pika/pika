@@ -25,6 +25,11 @@ def name_or_value(value: AMQPValue) -> str:
 
     :param value: The value to sanitize
     """
+    if type(value) is str:
+        return value
+    if type(value) is int:
+        return str(value)
+
     # Is it subclass of AMQPObject
     if isinstance(value, type) and issubclass(value, amqp_object.AMQPObject):
         return value.NAME
@@ -192,7 +197,6 @@ class CallbackManager:
         del self._stack[prefix]
         return True
 
-    @sanitize_prefix
     def pending(self, prefix: _Prefix, key: AMQPValue) -> int | None:
         """
         Return count of callbacks for a given prefix or key or None.
@@ -200,9 +204,13 @@ class CallbackManager:
         :param prefix: Categorize the callback
         :param key: The key for the callback
         """
-        if prefix not in self._stack or key not in self._stack[prefix]:
+        prefix_dict = self._stack.get(name_or_value(prefix))
+        if prefix_dict is None:
             return None
-        return len(self._stack[prefix][key])
+        entries = prefix_dict.get(name_or_value(key))
+        if entries is None:
+            return None
+        return len(entries)
 
     @sanitize_prefix
     def keys(self, prefix: _Prefix) -> list[AMQPValue]:
@@ -213,8 +221,6 @@ class CallbackManager:
         """
         return list(self._stack.get(prefix, {}).keys())
 
-    @sanitize_prefix
-    @check_for_prefix_and_key
     def process(self, prefix: _Prefix, key: AMQPValue, caller: _Caller, *args:
                 Any, **keywords: Any) -> bool:
         """
@@ -229,14 +235,31 @@ class CallbackManager:
         :param args: Any optional arguments
         :param keywords: Optional keyword arguments
         """
-        LOGGER.debug('Processing %s:%s', prefix, key)
-        if prefix not in self._stack or key not in self._stack[prefix]:
+        prefix = name_or_value(prefix)
+        prefix_dict = self._stack.get(prefix)
+        if prefix_dict is None:
+            return False
+        key = name_or_value(key)
+        entries = prefix_dict.get(key)
+        if entries is None:
             return False
 
+        LOGGER.debug('Processing %s:%s', prefix, key)
+
         callbacks = []
+        args_list: list[Any] | None = None
         # Check each callback, append it to the list if it should be called
-        for callback_dict in list(self._stack[prefix][key]):
-            if self._should_process_callback(callback_dict, caller, list(args)):
+        for callback_dict in list(entries):
+            if callback_dict[self.ARGUMENTS] is None:
+                only_caller = callback_dict[self.ONLY_CALLER]
+                matched = (only_caller is None or
+                           bool(only_caller and only_caller == caller))
+            else:
+                if args_list is None:
+                    args_list = list(args)
+                matched = self._should_process_callback(callback_dict, caller,
+                                                        args_list)
+            if matched:
                 callbacks.append(callback_dict[self.CALLBACK])
                 if callback_dict[self.ONE_SHOT]:
                     self._use_one_shot_callback(prefix, key, callback_dict)
