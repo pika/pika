@@ -1419,12 +1419,7 @@ class ChannelTests(unittest.TestCase):
     @mock.patch('pika.channel.Channel._rpc')
     def test_exchange_unbind_rpc_request_nowait(self, rpc, _unused):
         self.obj._set_state(self.obj.OPEN)
-        mock_callback = mock.Mock()
-        self.obj.exchange_unbind(mock_callback,
-                                 'foo',
-                                 'bar',
-                                 'baz',
-                                 callback=None)
+        self.obj.exchange_unbind('foo', 'bar', 'baz', callback=None)
         rpc.assert_called_once_with(
             spec.Exchange.Unbind(0, 'foo', 'bar', 'baz'), None, [])
 
@@ -1625,6 +1620,28 @@ class ChannelTests(unittest.TestCase):
         self.obj.queue_unbind('foo', 'bar', 'baz', callback=mock_callback)
         rpc.assert_called_once_with(spec.Queue.Unbind(0, 'foo', 'bar', 'baz'),
                                     mock_callback, [spec.Queue.UnbindOk])
+
+    def test_unbind_and_delete_raise_type_error_for_omitted_names(self):
+        self.obj._set_state(self.obj.OPEN)
+        for call in (lambda: self.obj.exchange_delete(),
+                     lambda: self.obj.exchange_unbind(source='src'),
+                     lambda: self.obj.exchange_unbind('dest'),
+                     lambda: self.obj.queue_unbind('q')):
+            with self.subTest(), self.assertRaises(TypeError):
+                call()
+
+    def test_unbind_and_delete_reject_none_while_an_rpc_is_pending(self):
+        # A queued method is only encoded once the pending reply arrives, so an
+        # unchecked None would raise inside frame dispatch instead of here.
+        chan = self._real_channel()
+        chan.queue_declare('q', callback=mock.Mock())
+        for call in (lambda: chan.exchange_delete(None),
+                     lambda: chan.exchange_unbind(None, 'src'),
+                     lambda: chan.exchange_unbind('dest', None),
+                     lambda: chan.queue_unbind('q', None)):
+            with self.subTest(), self.assertRaises(TypeError):
+                call()
+        self.assertEqual(len(chan._blocked), 0)
 
     def test_tx_commit_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError, self.obj.tx_commit,
