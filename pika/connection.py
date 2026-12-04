@@ -2403,14 +2403,12 @@ class Connection(abc.ABC):
 
         :param frame_value: The frame to process
         """
-        if (self._is_method_frame(frame_value) and
-                self._has_pending_callbacks(cast(frame.Method, frame_value))):
-            self.callbacks.process(
-                cast(frame.Method, frame_value).channel_number,  # Prefix
-                cast(frame.Method, frame_value).method,  # Key
+        if isinstance(frame_value, frame.Method):
+            return self.callbacks.process(
+                frame_value.channel_number,  # Prefix
+                frame_value.method,  # Key
                 self,  # Caller
-                cast(frame.Method, frame_value))  # Args
-            return True
+                frame_value)  # Args
         return False
 
     def _process_frame(
