@@ -904,6 +904,7 @@ class Channel:
         :raises ValueError:
         """
         self._raise_if_not_open()
+        validators.require_string(exchange, 'exchange')
         nowait = validators.rpc_completion_callback(callback)
         return self._rpc(spec.Exchange.Delete(0, exchange, if_unused,
                                               nowait), callback,
@@ -929,6 +930,8 @@ class Channel:
         :raises ValueError:
         """
         self._raise_if_not_open()
+        validators.require_string(destination, 'destination')
+        validators.require_string(source, 'source')
         nowait = validators.rpc_completion_callback(callback)
         return self._rpc(
             spec.Exchange.Unbind(0, destination, source, routing_key, nowait,
@@ -1121,6 +1124,7 @@ class Channel:
         """
         self._raise_if_not_open()
         validators.require_string(queue, 'queue')
+        validators.require_string(exchange, 'exchange')
         validators.rpc_completion_callback(callback)
         if routing_key is None:
             routing_key = queue
