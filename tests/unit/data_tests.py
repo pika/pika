@@ -28,6 +28,17 @@ def _nested_table(containers, kinds='F'):
     return struct.pack('>I', len(body)) + body
 
 
+def _nested_python_table(containers, kinds='F'):
+    """Build a dict holding *containers* dicts and lists, counting itself."""
+    value = 1
+    for index in range(containers - 1):
+        if kinds[index % len(kinds)] == 'A':
+            value = [value]
+        else:
+            value = {'k': value}
+    return {'k': value}
+
+
 def _containers(value):
     count = 0
     while isinstance(value, (dict, list)):
@@ -512,3 +523,47 @@ class DataTests(unittest.TestCase):
                                      'more than 32 deep')
                     self.assertIsInstance(decoded.decode_error,
                                           exceptions.InvalidFrameError)
+
+    def test_encode_table_encodes_nesting_at_the_limit(self):
+        for kinds in ('F', 'A', 'FA', 'AF'):
+            with self.subTest(kinds=kinds):
+                table = _nested_python_table(33, kinds)
+                pieces = []
+                data.encode_table(pieces, table)
+                decoded, _ = data.decode_table(b''.join(pieces), 0)
+                self.assertEqual(decoded, table)
+
+    def test_encode_table_rejects_nesting_past_the_limit(self):
+        for kinds in ('F', 'A', 'FA', 'AF'):
+            for containers in (34, 2000):
+                with self.subTest(
+                        kinds=kinds,
+                        containers=containers), self.assertRaisesRegex(
+                            ValueError, 'more than 32 deep'):
+                    data.encode_table([],
+                                      _nested_python_table(containers, kinds))
+
+    def test_encode_value_counts_a_top_level_container(self):
+        for containers, encodes in ((32, True), (33, False)):
+            value = [_nested_python_table(containers)]
+            with self.subTest(containers=containers + 1):
+                if encodes:
+                    pieces = []
+                    data.encode_value(pieces, value)
+                    decoded, _ = data.decode_value(b''.join(pieces), 0)
+                    self.assertEqual(decoded, value)
+                else:
+                    with self.assertRaisesRegex(ValueError,
+                                                'more than 32 deep'):
+                        data.encode_value([], value)
+
+    def test_encode_rejects_cyclic_containers(self):
+        cyclic_dict = {}
+        cyclic_dict['self'] = cyclic_dict
+        cyclic_list = []
+        cyclic_list.append(cyclic_list)
+        for value in ({'a': cyclic_dict}, {'a': cyclic_list}):
+            name = type(value['a']).__name__
+            with self.subTest(value=name), self.assertRaisesRegex(
+                    ValueError, 'more than 32 deep'):
+                data.encode_table([], value)
