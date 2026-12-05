@@ -662,7 +662,8 @@ class ConnectionParameters(Parameters):
             in asynchronous adapters or raising it in `BlockingConnection`.
         :param client_properties: None or dict of client properties used to
             override the fields in the default client properties reported to
-            RabbitMQ via `Connection.StartOk` method.
+            RabbitMQ via `Connection.StartOk` method. A `capabilities` dict is
+            merged into pika's default capabilities rather than replacing them.
         :param tcp_options: None or a dict of TCP options to set for socket
         :param max_inbound_message_body_size: The largest message body, in bytes, to accept
             from the broker, from 1 to 512 MiB; see
@@ -755,7 +756,8 @@ class URLParameters(Parameters):
         - client_properties:
             dict of client properties used to override the fields in the default
             client properties reported to RabbitMQ via `Connection.StartOk`
-            method
+            method. A `capabilities` dict is merged into pika's default
+            capabilities rather than replacing them.
         - connection_attempts:
             Specify how many times pika should try and reconnect before it gives up
         - frame_max:
@@ -1751,7 +1753,7 @@ class Connection(abc.ABC):
     @property
     def _client_properties(self) -> dict[str, Any]:
         """Return the client properties dictionary."""
-        properties = {
+        properties: dict[str, Any] = {
             'product': PRODUCT,
             'platform': f'Python {platform.python_version()}',
             'capabilities': {
@@ -1767,7 +1769,11 @@ class Connection(abc.ABC):
         }
 
         if self.params.client_properties:
-            properties.update(self.params.client_properties)
+            overrides = dict(self.params.client_properties)
+            capabilities = overrides.get('capabilities')
+            if isinstance(capabilities, dict):
+                properties['capabilities'].update(overrides.pop('capabilities'))
+            properties.update(overrides)
 
         return properties
 
