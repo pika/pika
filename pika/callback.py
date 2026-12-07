@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import Any, Callable, Type, TypeVar, Union, cast
+from typing import TYPE_CHECKING, Any, Callable, Type, TypeVar, Union, cast
 
 from pika import amqp_object, frame
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _Prefix = Union[str, int]
 _Caller = object
@@ -247,19 +250,9 @@ class CallbackManager:
         LOGGER.debug('Processing %s:%s', prefix, key)
 
         callbacks = []
-        args_list: list[Any] | None = None
         # Check each callback, append it to the list if it should be called
         for callback_dict in list(entries):
-            if callback_dict[self.ARGUMENTS] is None:
-                only_caller = callback_dict[self.ONLY_CALLER]
-                matched = (only_caller is None or
-                           bool(only_caller and only_caller == caller))
-            else:
-                if args_list is None:
-                    args_list = list(args)
-                matched = self._should_process_callback(callback_dict, caller,
-                                                        args_list)
-            if matched:
+            if self._should_process_callback(callback_dict, caller, args):
                 callbacks.append(callback_dict[self.CALLBACK])
                 if callback_dict[self.ONE_SHOT]:
                     self._use_one_shot_callback(prefix, key, callback_dict)
@@ -371,7 +364,7 @@ class CallbackManager:
         self._cleanup_callback_dict(prefix, key)
 
     def _arguments_match(self, callback_dict: dict[str, Any],
-                         args: list[Any]) -> bool:
+                         args: Sequence[Any]) -> bool:
         """
         Validate if the arguments passed in match the expected arguments in the callback_dict.
 
@@ -464,7 +457,7 @@ class CallbackManager:
         return True
 
     def _should_process_callback(self, callback_dict: dict[str, Any],
-                                 caller: _Caller, args: list[Any]) -> bool:
+                                 caller: _Caller, args: Sequence[Any]) -> bool:
         """
         Returns True if the callback should be processed.
 

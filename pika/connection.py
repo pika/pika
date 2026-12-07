@@ -1859,23 +1859,6 @@ class Connection(abc.ABC):
         self.params.credentials.erase_credentials()
         return auth_type, response
 
-    def _has_pending_callbacks(
-            self, value: frame.Method[amqp_object.Method]) -> int | None:
-        """
-        Return true if there are any callbacks pending for the specified frame.
-
-        :param value: The frame to check
-        """
-        return self.callbacks.pending(value.channel_number, value.method)
-
-    def _is_method_frame(self, value: frame.Frame) -> bool:
-        """
-        Returns true if the frame is a method frame.
-
-        :param value: The frame to evaluate
-        """
-        return value.frame_type == spec.FRAME_METHOD
-
     def _is_protocol_header_frame(self, value: frame.Frame) -> bool:
         """
         Returns True if it's a protocol header frame.
