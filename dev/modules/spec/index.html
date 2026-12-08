@@ -26919,9 +26919,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Qos.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -27242,9 +27242,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.QosOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -27840,9 +27840,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Consume.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -28195,9 +28195,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.ConsumeOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -28595,9 +28595,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Cancel.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -28950,9 +28950,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.CancelOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -29449,9 +29449,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Publish.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -29909,9 +29909,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Return.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Return.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Return.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Return.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Return.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Return.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Return.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -30412,9 +30412,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Deliver.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -30843,9 +30843,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Get.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Get.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Get.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Get.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Get.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Get.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Get.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -31342,9 +31342,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.GetOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -31695,9 +31695,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.GetEmpty.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -32084,9 +32084,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Ack.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -32479,9 +32479,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Reject.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -32838,9 +32838,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.RecoverAsync.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -33197,9 +33197,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Recover.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -33520,9 +33520,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.RecoverOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -33949,9 +33949,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.Nack.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -34070,9 +34070,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Basic.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Basic.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Basic.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Basic.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Basic.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Basic.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Basic.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -35063,9 +35063,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Start.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Start.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Start.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Start.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Start.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Start.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Start.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -35535,9 +35535,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.StartOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -35900,9 +35900,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Secure.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -36269,9 +36269,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.SecureOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -36690,9 +36690,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Tune.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -37111,9 +37111,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.TuneOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -37548,9 +37548,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Open.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Open.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Open.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Open.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Open.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Open.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Open.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -37901,9 +37901,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.OpenOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -38357,9 +38357,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Close.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Close.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Close.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Close.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Close.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Close.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Close.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -38680,9 +38680,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.CloseOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -39033,9 +39033,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Blocked.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -39360,9 +39360,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.Unblocked.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -39768,9 +39768,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.UpdateSecret.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -40095,9 +40095,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.UpdateSecretOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -40216,9 +40216,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Connection.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Connection.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Connection.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Connection.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Connection.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Connection.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Connection.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -40762,9 +40762,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.Open.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.Open.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.Open.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.Open.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.Open.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.Open.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.Open.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -41127,9 +41127,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.OpenOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -41486,9 +41486,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.Flow.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -41845,9 +41845,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.FlowOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -42301,9 +42301,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.Close.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.Close.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.Close.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.Close.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.Close.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.Close.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.Close.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -42624,9 +42624,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.CloseOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -42745,9 +42745,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Channel.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Channel.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Channel.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Channel.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Channel.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Channel.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Channel.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -43385,9 +43385,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Access.Request.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Access.Request.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Access.Request.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Access.Request.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Access.Request.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Access.Request.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Access.Request.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -43736,9 +43736,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Access.RequestOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -43857,9 +43857,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Access.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Access.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Access.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Access.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Access.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Access.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Access.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -44810,9 +44810,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.Declare.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -45133,9 +45133,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.DeclareOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -45597,9 +45597,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.Delete.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -45920,9 +45920,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.DeleteOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -46452,9 +46452,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.Bind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -46775,9 +46775,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.BindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -47307,9 +47307,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.Unbind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -47630,9 +47630,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.UnbindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -47751,9 +47751,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Exchange.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Exchange.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Exchange.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Exchange.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Exchange.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Exchange.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Exchange.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -48735,9 +48735,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.Declare.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -49158,9 +49158,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.DeclareOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -49690,9 +49690,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.Bind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -50013,9 +50013,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.BindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -50444,9 +50444,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.Purge.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -50795,9 +50795,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.PurgeOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -51292,9 +51292,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.Delete.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -51643,9 +51643,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.DeleteOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -52134,9 +52134,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.Unbind.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -52457,9 +52457,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.UnbindOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -52578,9 +52578,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Queue.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Queue.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Queue.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Queue.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Queue.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Queue.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Queue.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -53046,9 +53046,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.Select.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.Select.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.Select.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.Select.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.Select.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.Select.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.Select.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -53369,9 +53369,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.SelectOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -53692,9 +53692,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.Commit.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -54015,9 +54015,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.CommitOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -54338,9 +54338,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.Rollback.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -54661,9 +54661,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.RollbackOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -54782,9 +54782,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Tx.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Tx.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Tx.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Tx.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Tx.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Tx.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Tx.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -55221,9 +55221,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Confirm.Select.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -55544,9 +55544,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Confirm.SelectOk.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -55665,9 +55665,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.Confirm.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.Confirm.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.Confirm.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.Confirm.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.Confirm.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.Confirm.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.Confirm.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -56932,9 +56932,9 @@ rejected.</p>
               <summary>Source code in <code>pika/amqp_object.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.spec.BasicProperties.__eq__--source--__span-0-26"><span class="linenos" data-linenos="26 "></span><span class="nd">@override</span>
 </span><span id="pika.spec.BasicProperties.__eq__--source--__span-0-27"><span class="linenos" data-linenos="27 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__eq__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-</span><span id="pika.spec.BasicProperties.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="n">other</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="pika.spec.BasicProperties.__eq__--source--__span-0-28"><span class="linenos" data-linenos="28 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">AMQPObject</span><span class="p">):</span>
 </span><span id="pika.spec.BasicProperties.__eq__--source--__span-0-29"><span class="linenos" data-linenos="29 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span> <span class="o">==</span> <span class="n">other</span><span class="o">.</span><span class="vm">__dict__</span>
-</span><span id="pika.spec.BasicProperties.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="kc">False</span>
+</span><span id="pika.spec.BasicProperties.__eq__--source--__span-0-30"><span class="linenos" data-linenos="30 "></span>    <span class="k">return</span> <span class="bp">NotImplemented</span>
 </span></code></pre></div>
             </details>
     </div>
