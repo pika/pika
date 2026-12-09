@@ -574,6 +574,26 @@ class ConnectionTests(unittest.TestCase):
         self.connection.channel(101)
         self.connection._create_channel.assert_called_once_with(101, None)
 
+    def test_channel_raises_no_free_channels_at_negotiated_channel_max(self):
+        # setUp registers channel 1, so a limit of 1 leaves no room for a new channel.
+        self.connection.params.channel_max = 1
+        self.connection._create_channel = mock.Mock()
+        for number in (None, 0, 2):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.NoFreeChannels):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+        self.assertEqual(list(self.connection._channels), [1])
+
+    def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
+        self.connection.params.channel_max = 1
+        self.channel.is_open = False
+        self.channel.is_closed = True
+        self.connection._create_channel = mock.Mock()
+        self.connection._add_channel_callbacks = mock.Mock()
+        self.connection.channel(1)
+        self.connection._create_channel.assert_called_once_with(1, None)
+
     def test_channel_with_number_out_of_range_raises_without_creating(self):
         self.connection._create_channel = mock.Mock()
         for number in (-1, channel.MAX_CHANNELS + 1):

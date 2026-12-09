@@ -1485,6 +1485,8 @@ class Connection(abc.ABC):
                 raise ValueError(
                     f'channel_number {channel_number} is already in use')
             existing._cleanup()
+        else:
+            self._check_free_channel()
 
         self._channels[channel_number] = self._create_channel(
             channel_number, on_open_callback)
@@ -1884,12 +1886,16 @@ class Connection(abc.ABC):
         """
         return isinstance(value, frame.ProtocolHeader)
 
-    def _next_channel_number(self) -> int:
-        """Return the next available channel number or raise an exception."""
+    def _check_free_channel(self) -> None:
+        """Raise `NoFreeChannels` if another channel would exceed the negotiated `channel_max`."""
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
         if len(self._channels) >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
                                             port=self.params.port)
+
+    def _next_channel_number(self) -> int:
+        """Return the next available channel number or raise an exception."""
+        self._check_free_channel()
 
         for num in range(1, len(self._channels) + 1):
             if num not in self._channels:
