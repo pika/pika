@@ -2333,9 +2333,15 @@ class Connection(abc.ABC):
             self._remove_callbacks(
                 0, [spec.Connection.Blocked, spec.Connection.Unblocked])
 
-        if not self._opened and isinstance(
+        cause = self._error.__cause__
+        # Decode failures arrive wrapped in StreamLostError (pika/pika#1886);
+        # keep them rather than inferring a handshake failure from state.
+        is_decode_failure = (
+            isinstance(cause, exceptions.ProtocolSyntaxError) and
+            not isinstance(cause, exceptions.ProtocolVersionMismatch))
+        if (not self._opened and not is_decode_failure and isinstance(
                 self._error,
-            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker)):
+            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):
             # Heuristically deduce error based on connection state
             original_error = self._error
             deduced_error: Exception | None = None

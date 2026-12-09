@@ -8,6 +8,7 @@ import ssl
 import struct
 import threading
 import unittest
+from contextlib import ExitStack
 from unittest import mock
 
 import pika
@@ -481,6 +482,47 @@ class ConnectionTests(unittest.TestCase):
                           exceptions.ProbableAuthenticationError)
             self.assertIs(conn_exc.__cause__, original_exc)
 
+    def test_on_stream_terminated_keeps_decode_failure_out_of_deduction(self):
+        """Pre-open frame decode failures keep `StreamLostError` instead of an inferred handshake
+        error (pika/pika#1886).
+        """
+        cases = (
+            (self.connection.CONNECTION_PROTOCOL,
+             exceptions.InvalidFrameError('malformed frame'),
+             'Probably incompatible Protocol Versions'),
+            (self.connection.CONNECTION_PROTOCOL,
+             exceptions.InvalidFieldTypeException(b'Z'),
+             'Probably incompatible Protocol Versions'),
+            (self.connection.CONNECTION_START,
+             exceptions.InvalidFrameError('malformed tune'),
+             'probable authentication error'),
+        )
+        self.connection._adapter_disconnect_stream = mock.Mock()
+        for state, cause, forbidden_log in cases:
+            with self.subTest(state=state, cause=type(cause).__name__):
+                self.connection._set_connection_state(state)
+                self.connection._opened = False
+
+                stream_err = exceptions.StreamLostError(
+                    f'Stream connection lost: {cause!r}',
+                    host=self.connection.params.host,
+                    port=self.connection.params.port)
+                stream_err.__cause__ = cause
+
+                with ExitStack() as stack:
+                    logs = stack.enter_context(
+                        self.assertLogs(connection.LOGGER, level='INFO'))
+                    process_mock = stack.enter_context(
+                        mock.patch.object(self.connection.callbacks, 'process'))
+                    self.connection._on_stream_terminated(stream_err)
+
+                conn_exc = process_mock.call_args_list[0][0][4]
+                self.assertIs(conn_exc, stream_err)
+                self.assertIs(conn_exc.__cause__, cause)
+                self.assertFalse(
+                    any(forbidden_log in msg for msg in logs.output),
+                    logs.output)
+
     @mock.patch('pika.connection.Connection._adapter_connect_stream')
     def test_new_conn_should_use_first_channel(self, connect):
         """_next_channel_number in new conn should always be 1."""
@@ -530,16 +572,36 @@ class ConnectionTests(unittest.TestCase):
             0, self.connection.ON_CONNECTION_ERROR, dummy_callback, False)
 
     def test_on_data_available_propagates_overly_nested_table(self):
-        # The adapter ends the stream, as for any malformed frame; before Start
-        # is processed, the open error is `IncompatibleProtocolError`.
+        # The adapter wraps the raised InvalidFrameError in StreamLostError;
+        # Connection._on_stream_terminated keeps it rather than reporting
+        # IncompatibleProtocolError.
         server_properties = {}
         for _ in range(33):
             server_properties = {'k': server_properties}
         method = spec.Connection.Start(server_properties=server_properties)
         with self.assertRaisesRegex(exceptions.InvalidFrameError,
-                                    'more than 32 deep'):
+                                    'more than 32 deep') as raised:
             self.connection._on_data_available(
                 frame.Method(0, method).marshal())
+
+        with mock.patch.object(self.connection.callbacks,
+                               'process') as process_mock:
+            self.connection._adapter_disconnect_stream = mock.Mock()
+            self.connection._set_connection_state(
+                self.connection.CONNECTION_PROTOCOL)
+            self.connection._opened = False
+
+            stream_err = exceptions.StreamLostError(
+                f'Stream connection lost: {raised.exception!r}',
+                host=self.connection.params.host,
+                port=self.connection.params.port)
+            stream_err.__cause__ = raised.exception
+            self.connection._on_stream_terminated(stream_err)
+
+        conn_exc = process_mock.call_args_list[0][0][4]
+        self.assertIs(type(conn_exc), exceptions.StreamLostError)
+        self.assertIs(conn_exc.__cause__, raised.exception)
+        self.assertIn('Invalid frame received', repr(conn_exc))
 
     def test_channel(self):
         """Test the channel method."""
