@@ -217,6 +217,10 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         # passes the range check below and encodes as a different number.
         sign, digits, exponent = value.as_tuple()
         assert isinstance(exponent, int)  # guaranteed by is_finite() above
+        # A nonzero mantissa in signed 32-bit has at most 10 digits; reject
+        # longer ones before building an int with up to ~10**18 digits.
+        if digits != (0,) and len(digits) + max(exponent, 0) > 10:
+            raise exceptions.UnencodableDecimalError(value)
         raw = 0
         for digit in digits:
             raw = raw * 10 + digit
@@ -227,7 +231,8 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         else:
             # per spec, the "decimals" octet is unsigned (!)
             decimals = 0
-            raw *= 10**exponent
+            if raw:
+                raw *= 10**exponent
         # 4.2.5.3: the scale is an unsigned octet and the value a signed long;
         # a Decimal whose scale or mantissa doesn't fit those bounds has no
         # AMQP decimal representation.

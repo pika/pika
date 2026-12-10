@@ -249,6 +249,30 @@ class DataTests(unittest.TestCase):
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], value)
 
+    def test_encode_decimal_huge_exponent_is_rejected_without_expanding_it(
+            self):
+        # Each of these used to build a huge int before the range check.
+        for text in ('1E+100000000', '-9E+999999999', '1' * 100000):
+            with self.subTest(text=text[:16]):
+                self.assertRaises(exceptions.UnencodableDecimalError,
+                                  data.encode_value, [], decimal.Decimal(text))
+
+    def test_encode_decimal_zero_with_huge_exponent(self):
+        pieces = []
+        self.assertEqual(
+            data.encode_value(pieces, decimal.Decimal('0E+100000000')), 6)
+        self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x00')
+
+    def test_encode_decimal_largest_positive_exponent(self):
+        pieces = []
+        data.encode_value(pieces, decimal.Decimal('2E+9'))
+        self.assertEqual(b''.join(pieces),
+                         struct.pack('>cBi', b'D', 0, 2 * 10**9))
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], decimal.Decimal('3E+9'))
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], decimal.Decimal('1E+10'))
+
     def test_encode_decimal_nan(self):
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], decimal.Decimal('NaN'))
