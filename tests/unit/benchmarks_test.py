@@ -490,8 +490,8 @@ class CommandLineTests(unittest.TestCase):
 
     def test_report_prints_the_markdown_of_each_session(self):
         out = io.StringIO()
-        with mock.patch.object(report, 'load', return_value=(_runs(), META)), \
-                contextlib.redirect_stdout(out):
+        loaded = mock.patch.object(report, 'load', return_value=(_runs(), META))
+        with loaded, contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(['report', '--markdown', 'a', 'b']), 0)
         self.assertEqual(out.getvalue().count('## base vs cand'), 2)
 
