@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import Any, Callable, Type, TypeVar, Union, cast
+from typing import TYPE_CHECKING, Any, Callable, Type, TypeVar, Union, cast
 
 from pika import amqp_object, frame
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 _Prefix = Union[str, int]
 _Caller = object
@@ -25,6 +28,11 @@ def name_or_value(value: AMQPValue) -> str:
 
     :param value: The value to sanitize
     """
+    if type(value) is str:
+        return value
+    if type(value) is int:
+        return str(value)
+
     # Is it subclass of AMQPObject
     if isinstance(value, type) and issubclass(value, amqp_object.AMQPObject):
         return value.NAME
@@ -192,7 +200,6 @@ class CallbackManager:
         del self._stack[prefix]
         return True
 
-    @sanitize_prefix
     def pending(self, prefix: _Prefix, key: AMQPValue) -> int | None:
         """
         Return count of callbacks for a given prefix or key or None.
@@ -200,9 +207,13 @@ class CallbackManager:
         :param prefix: Categorize the callback
         :param key: The key for the callback
         """
-        if prefix not in self._stack or key not in self._stack[prefix]:
+        prefix_dict = self._stack.get(name_or_value(prefix))
+        if prefix_dict is None:
             return None
-        return len(self._stack[prefix][key])
+        entries = prefix_dict.get(name_or_value(key))
+        if entries is None:
+            return None
+        return len(entries)
 
     @sanitize_prefix
     def keys(self, prefix: _Prefix) -> list[AMQPValue]:
@@ -213,8 +224,6 @@ class CallbackManager:
         """
         return list(self._stack.get(prefix, {}).keys())
 
-    @sanitize_prefix
-    @check_for_prefix_and_key
     def process(self, prefix: _Prefix, key: AMQPValue, caller: _Caller, *args:
                 Any, **keywords: Any) -> bool:
         """
@@ -229,14 +238,21 @@ class CallbackManager:
         :param args: Any optional arguments
         :param keywords: Optional keyword arguments
         """
-        LOGGER.debug('Processing %s:%s', prefix, key)
-        if prefix not in self._stack or key not in self._stack[prefix]:
+        prefix = name_or_value(prefix)
+        prefix_dict = self._stack.get(prefix)
+        if prefix_dict is None:
             return False
+        key = name_or_value(key)
+        entries = prefix_dict.get(key)
+        if entries is None:
+            return False
+
+        LOGGER.debug('Processing %s:%s', prefix, key)
 
         callbacks = []
         # Check each callback, append it to the list if it should be called
-        for callback_dict in list(self._stack[prefix][key]):
-            if self._should_process_callback(callback_dict, caller, list(args)):
+        for callback_dict in list(entries):
+            if self._should_process_callback(callback_dict, caller, args):
                 callbacks.append(callback_dict[self.CALLBACK])
                 if callback_dict[self.ONE_SHOT]:
                     self._use_one_shot_callback(prefix, key, callback_dict)
@@ -348,7 +364,7 @@ class CallbackManager:
         self._cleanup_callback_dict(prefix, key)
 
     def _arguments_match(self, callback_dict: dict[str, Any],
-                         args: list[Any]) -> bool:
+                         args: Sequence[Any]) -> bool:
         """
         Validate if the arguments passed in match the expected arguments in the callback_dict.
 
@@ -441,7 +457,7 @@ class CallbackManager:
         return True
 
     def _should_process_callback(self, callback_dict: dict[str, Any],
-                                 caller: _Caller, args: list[Any]) -> bool:
+                                 caller: _Caller, args: Sequence[Any]) -> bool:
         """
         Returns True if the callback should be processed.
 
