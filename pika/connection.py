@@ -7,6 +7,7 @@ import ast
 import copy
 import functools
 import logging
+import math
 import numbers
 import platform
 import ssl
@@ -183,7 +184,7 @@ class Parameters:
             if not isinstance(value, numbers.Real):
                 raise TypeError('blocked_connection_timeout must be a Real '
                                 f'number, but got {value!r}')
-            if value < 0:
+            if not value >= 0:
                 raise ValueError('blocked_connection_timeout must be >= 0, but '
                                  f'got {value!r}')
         self._blocked_connection_timeout = value
@@ -470,6 +471,8 @@ class Parameters:
         if not isinstance(value, numbers.Real):
             raise TypeError(
                 f'retry_delay must be a float or int, but got {value!r}')
+        if isinstance(value, float) and math.isnan(value):
+            raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
         self._retry_delay = value
 
     @property
@@ -493,7 +496,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('socket_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if not value > 0:
                 raise ValueError(
                     f'socket_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -524,7 +527,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('stack_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if not value > 0:
                 raise ValueError(
                     f'stack_timeout must be > 0, but got {value!r}')
             value = float(value)

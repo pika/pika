@@ -268,6 +268,13 @@ class TimerClassTests(unittest.TestCase):
         self.assertIn('call_later: delay must be non-negative, but got',
                       cm.exception.args[0])
 
+        # A NaN deadline never expires and breaks the heap order, so the
+        # timers behind it would never fire either.
+        timer = select_connection._Timer()
+        with self.assertRaises(ValueError):
+            timer.call_later(float('nan'), lambda: None)
+        self.assertEqual(timer._timeout_heap, [])
+
     def test_call_later_single_timer_expires(self):
         now = _now()
 
