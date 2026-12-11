@@ -405,7 +405,7 @@ class UnsupportedAMQPFieldException(ProtocolSyntaxError):
     @override
     def __str__(self) -> str:
         if len(self.args) < 2:
-            return super().__str__()
+            return 'Unsupported field kind'
         return f'Unsupported field kind {type(self.args[1])}'
 
     @override
@@ -441,10 +441,20 @@ class WorkQueueFullError(AMQPConnectionError):
     """
 
 
+_BOUNDED_INT = 10**300
+
+
 def _bounded_value(value: Any) -> str:
-    """Return `str(value)` cut to 300 characters, without spelling out a huge int (#1910)."""
-    if isinstance(value, int) and value.bit_length() > 996:
-        return f'an int of {value.bit_length()} bits'
+    """
+    Return `str(value)`, cut after 300 characters with an ellipsis.
+
+    An int is never cut: one of 300 digits or more is given as its size in bits.
+    """
+    if isinstance(value, int):
+        # str() of an int past 4300 digits raises (#1910).
+        if abs(value) >= _BOUNDED_INT:
+            return f'an int of {value.bit_length()} bits'
+        return str(value)
     text = str(value)
     return text if len(text) <= 300 else f'{text[:300]}...'
 

@@ -401,20 +401,30 @@ class ExceptionTests(unittest.TestCase):
         self.assertEqual(repr(error), f'UnencodableLongError: {error}')
 
     def test_encode_error_text_survives_missing_args(self):
-        for error in (exceptions.ShortStringTooLong(),
-                      exceptions.UnsupportedAMQPFieldException('x')):
-            with self.subTest(type(error).__name__):
-                str(error)
-                repr(error)
+        for error, text in (
+            (exceptions.ShortStringTooLong(),
+             'AMQP Short String can contain up to 255 bytes'),
+            (exceptions.UnsupportedAMQPFieldException(),
+             'Unsupported field kind'),
+            (exceptions.UnsupportedAMQPFieldException([b'\x05Bearer s3cr3t']),
+             'Unsupported field kind'),
+        ):
+            with self.subTest(args=error.args):
+                self.assertEqual(str(error), text)
+                self.assertEqual(repr(error), f'{type(error).__name__}: {text}')
 
-    def test_encode_error_text_shows_a_value_whole_or_marks_the_cut(self):
-        self.assertTrue(
-            str(exceptions.UnencodableLongError(2**995)).endswith(str(2**995)))
+    def test_encode_error_text_shows_an_int_whole_or_summarizes_it(self):
+        for value in (10**300 - 1, -(10**300 - 1)):
+            with self.subTest(sign=value > 0):
+                self.assertTrue(
+                    str(exceptions.UnencodableLongError(value)).endswith(
+                        str(value)))
         self.assertTrue(
             str(exceptions.UnencodableLongError(
                 10**300)).endswith('an int of 997 bits'))
         self.assertTrue(
-            str(exceptions.ShortStringTooLong('x' * 301)).endswith('x...'))
+            str(exceptions.ShortStringTooLong('x' * 301)).endswith('x' * 300 +
+                                                                   '...'))
 
     def test_unencodable_value_text_is_bounded(self):
         for error in (
