@@ -371,8 +371,14 @@ class ExceptionTests(unittest.TestCase):
     def test_unencodable_float_error_repr(self):
         self.assertEqual(
             repr(exceptions.UnencodableFloatError(float('nan'))),
-            'UnencodableFloatError: float value is not finite, which RabbitMQ '
-            'cannot decode: nan')
+            'UnencodableFloatError: float value is non-finite or outside the '
+            'range of its AMQP field-table type: nan')
+
+    def test_unencodable_integer_error_repr(self):
+        self.assertEqual(
+            repr(exceptions.UnencodableIntegerError(128)),
+            'UnencodableIntegerError: integer value is outside the range of '
+            'its AMQP field-table type: 128')
 
     def test_unencodable_long_error_repr(self):
         self.assertEqual(
