@@ -3,6 +3,8 @@
 """
 
 import copy
+import fractions
+import numbers
 import ssl
 import unittest
 import warnings
@@ -17,6 +19,30 @@ from pika import channel, connection, credentials, spec
 _ALL_PUBLIC_PARAMETERS_PROPERTIES = tuple(
     attr for attr in vars(connection.Parameters) if not attr.startswith('_') and
     issubclass(type(getattr(connection.Parameters, attr)), property))
+
+
+class _NonFloatNaN:
+    """A NaN that is a `numbers.Real` but not a `float`, as numpy's `float32` NaN is."""
+
+    def __eq__(self, other):
+        return False
+
+    def __ne__(self, other):
+        return True
+
+    def __lt__(self, other):
+        return False
+
+    def __le__(self, other):
+        return False
+
+    def __float__(self):
+        return float('nan')
+
+    __hash__ = None
+
+
+numbers.Real.register(_NonFloatNaN)
 
 
 class ChildParameters(connection.Parameters):
@@ -207,6 +233,11 @@ class ParametersTests(ParametersTestsBase):
 
         with self.assertRaises(ValueError):
             params.blocked_connection_timeout = -40
+
+        with self.assertRaises(ValueError):
+            params.blocked_connection_timeout = float('nan')
+        with self.assertRaises(ValueError):
+            params.blocked_connection_timeout = _NonFloatNaN()
 
     def test_channel_max(self):
         params = connection.Parameters()
@@ -412,6 +443,16 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(TypeError):
             params.retry_delay = '0.1'
 
+        with self.assertRaises(ValueError):
+            params.retry_delay = float('nan')
+        with self.assertRaises(ValueError):
+            params.retry_delay = _NonFloatNaN()
+
+        # Large rationals are not NaN; converting one to float would overflow.
+        for value in (10**400, fractions.Fraction(10**400, 3)):
+            params.retry_delay = value
+            self.assertEqual(params.retry_delay, value)
+
     def test_socket_timeout(self):
         params = connection.Parameters()
 
@@ -436,10 +477,22 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(ValueError):
             params.socket_timeout = 0
 
+        with self.assertRaises(ValueError):
+            params.socket_timeout = float('nan')
+        with self.assertRaises(ValueError):
+            params.socket_timeout = _NonFloatNaN()
+
         # bool subclasses numbers.Real; True must not silently become 1.0s
         for value in (True, False):
             with self.assertRaises(TypeError):
                 params.socket_timeout = value
+
+    def test_stack_timeout_rejects_nan(self):
+        params = connection.Parameters()
+        with self.assertRaises(ValueError):
+            params.stack_timeout = float('nan')
+        with self.assertRaises(ValueError):
+            params.stack_timeout = _NonFloatNaN()
 
     def test_stack_timeout_rejects_bool(self):
         params = connection.Parameters()
