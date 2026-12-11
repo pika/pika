@@ -27,11 +27,12 @@ from urllib.parse import parse_qs as url_parse_qs
 from urllib.parse import unquote as url_unquote
 from urllib.parse import urlparse
 
+import pika._utils
 import pika.callback
 import pika.channel
 import pika.credentials
 import pika.heartbeat
-from pika import exceptions, frame, spec, validators
+from pika import data, exceptions, frame, spec, validators
 from pika._utils import override
 
 if TYPE_CHECKING:
@@ -183,7 +184,7 @@ class Parameters:
             if not isinstance(value, numbers.Real):
                 raise TypeError('blocked_connection_timeout must be a Real '
                                 f'number, but got {value!r}')
-            if value < 0:
+            if value < 0 or pika._utils.is_nan(value):
                 raise ValueError('blocked_connection_timeout must be >= 0, but '
                                  f'got {value!r}')
         self._blocked_connection_timeout = value
@@ -228,6 +229,10 @@ class Parameters:
         :param value: None or dict of client properties used to override the
             fields in the default client properties reported to RabbitMQ via
             `Connection.StartOk` method.
+        :raises TypeError: if *value* is neither a dict nor None, or has a key that is not a str.
+        :raises ValueError: if its tables and arrays nest more than 32 deep.
+        :raises AMQPError: if a key or value cannot be encoded, for example
+            `UnsupportedAMQPFieldException` for a value with no AMQP field type.
         """
         if not isinstance(value, (
                 dict,
@@ -235,6 +240,8 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
+        # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
+        data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
         self._client_properties = copy.deepcopy(value)
 
@@ -465,11 +472,14 @@ class Parameters:
         """
         :param value: interval between socket connection attempts;
             see also `connection_attempts`.
+        :raises ValueError: if *value* is NaN.
 
         """
         if not isinstance(value, numbers.Real):
             raise TypeError(
                 f'retry_delay must be a float or int, but got {value!r}')
+        if pika._utils.is_nan(value):
+            raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
         self._retry_delay = value
 
     @property
@@ -493,7 +503,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('socket_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'socket_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -524,7 +534,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('stack_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'stack_timeout must be > 0, but got {value!r}')
             value = float(value)
