@@ -7,6 +7,7 @@ from unittest import mock
 
 import pika._utils
 from pika.adapters import select_connection
+from tests.unit.connection_parameters_tests import _NonFloatNaN
 
 
 def _now():
@@ -270,10 +271,12 @@ class TimerClassTests(unittest.TestCase):
 
         # A NaN deadline never expires and breaks the heap order, so the
         # timers behind it would never fire either.
-        timer = select_connection._Timer()
-        with self.assertRaises(ValueError):
-            timer.call_later(float('nan'), lambda: None)
-        self.assertEqual(timer._timeout_heap, [])
+        for nan in (float('nan'), _NonFloatNaN()):
+            timer = select_connection._Timer()
+            with self.subTest(
+                    nan=type(nan).__name__), self.assertRaises(ValueError):
+                timer.call_later(nan, lambda: None)
+            self.assertEqual(timer._timeout_heap, [])
 
     def test_call_later_single_timer_expires(self):
         now = _now()

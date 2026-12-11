@@ -3,6 +3,7 @@
 """
 
 import copy
+import fractions
 import numbers
 import ssl
 import unittest
@@ -446,6 +447,11 @@ class ParametersTests(ParametersTestsBase):
             params.retry_delay = float('nan')
         with self.assertRaises(ValueError):
             params.retry_delay = _NonFloatNaN()
+
+        # Large rationals are not NaN; converting one to float would overflow.
+        for value in (10**400, fractions.Fraction(10**400, 3)):
+            params.retry_delay = value
+            self.assertEqual(params.retry_delay, value)
 
     def test_socket_timeout(self):
         params = connection.Parameters()

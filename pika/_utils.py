@@ -73,9 +73,9 @@ def is_nan(value: float) -> bool:
     """
     True if *value* is NaN, whatever its numeric type.
 
-    An integer is never NaN, and is not converted, so an arbitrarily large one cannot overflow.
+    A rational is never NaN, and is not converted, so an arbitrarily large one cannot overflow.
     """
-    if isinstance(value, numbers.Integral):
+    if isinstance(value, numbers.Rational):
         return False
     return math.isnan(value)
 
