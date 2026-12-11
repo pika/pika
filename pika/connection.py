@@ -7,7 +7,6 @@ import ast
 import copy
 import functools
 import logging
-import math
 import numbers
 import platform
 import ssl
@@ -28,6 +27,7 @@ from urllib.parse import parse_qs as url_parse_qs
 from urllib.parse import unquote as url_unquote
 from urllib.parse import urlparse
 
+import pika._utils
 import pika.callback
 import pika.channel
 import pika.credentials
@@ -184,7 +184,7 @@ class Parameters:
             if not isinstance(value, numbers.Real):
                 raise TypeError('blocked_connection_timeout must be a Real '
                                 f'number, but got {value!r}')
-            if not value >= 0:
+            if value < 0 or pika._utils.is_nan(value):
                 raise ValueError('blocked_connection_timeout must be >= 0, but '
                                  f'got {value!r}')
         self._blocked_connection_timeout = value
@@ -466,12 +466,13 @@ class Parameters:
         """
         :param value: interval between socket connection attempts;
             see also `connection_attempts`.
+        :raises ValueError: if *value* is NaN.
 
         """
         if not isinstance(value, numbers.Real):
             raise TypeError(
                 f'retry_delay must be a float or int, but got {value!r}')
-        if isinstance(value, float) and math.isnan(value):
+        if pika._utils.is_nan(value):
             raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
         self._retry_delay = value
 
@@ -496,7 +497,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('socket_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if not value > 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'socket_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -527,7 +528,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('stack_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if not value > 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'stack_timeout must be > 0, but got {value!r}')
             value = float(value)

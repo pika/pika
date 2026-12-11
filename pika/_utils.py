@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import errno
+import math
+import numbers
 import os
 import re
 import socket
@@ -65,6 +67,17 @@ HAVE_SIGNAL = os.name == 'posix'
 
 _LOCALHOST = '127.0.0.1'
 _LOCALHOST_V6 = '::1'
+
+
+def is_nan(value: float) -> bool:
+    """
+    True if *value* is NaN, whatever its numeric type.
+
+    An integer is never NaN, and is not converted, so an arbitrarily large one cannot overflow.
+    """
+    if isinstance(value, numbers.Integral):
+        return False
+    return math.isnan(value)
 
 
 def time_now() -> float:
