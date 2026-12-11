@@ -556,9 +556,10 @@ class TwistedChannel:
 
         d = self._wrap_channel_method('basic_get')(queue=queue,
                                                    auto_ack=auto_ack)
+        # Set before the callbacks, which run at once if the call failed synchronously.
+        self._basic_get_deferred = d
         d.addCallback(create_namedtuple)
         d.addBoth(cleanup_attribute)
-        self._basic_get_deferred = d
         return d
 
     def basic_nack(self,

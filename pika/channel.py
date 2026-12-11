@@ -530,7 +530,8 @@ class Channel:
             - body: bytes
         :param auto_ack: Tell the broker to not expect a reply
         :raises ValueError:
-        :raises ChannelWrongStateError: if the channel is not open
+        :raises ChannelWrongStateError: if the channel is not open. A Basic.GetEmpty callback
+            added beforehand stays registered.
         """
         validators.require_string(queue, 'queue')
         validators.require_callback(callback)
