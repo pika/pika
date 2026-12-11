@@ -228,9 +228,10 @@ class Parameters:
         :param value: None or dict of client properties used to override the
             fields in the default client properties reported to RabbitMQ via
             `Connection.StartOk` method.
-        :raises TypeError: if *value* is neither a dict nor None.
+        :raises TypeError: if *value* is neither a dict nor None, or has a key that is not a str.
         :raises ValueError: if its tables and arrays nest more than 32 deep.
-        :raises UnsupportedAMQPFieldException: if a value has no AMQP field type.
+        :raises AMQPError: if a key or value cannot be encoded, for example
+            `UnsupportedAMQPFieldException` for a value with no AMQP field type.
         """
         if not isinstance(value, (
                 dict,
@@ -238,7 +239,7 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
-        # Fail here rather than on the IOLoop when Connection.StartOk is encoded.
+        # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
         data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
         self._client_properties = copy.deepcopy(value)
