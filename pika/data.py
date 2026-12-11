@@ -36,6 +36,7 @@ _FIELD_VOID = ord('V')
 
 # Decoding recurses once per level, and the peer chooses how deeply its tables nest.
 _MAX_FIELD_NESTING_DEPTH = 32
+_NESTING_MESSAGE = f'field tables and arrays nest more than {_MAX_FIELD_NESTING_DEPTH} deep'
 
 # Pre-compiled struct formats for field-table values. The bare formats are
 # used on decode, where the type tag has already been consumed; the `_TAG_`
@@ -149,7 +150,16 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
     :param pieces: Already encoded frame pieces
     :param table: The dict to encode. Keys are encoded as short strings, so a table round-tripped
         through `decode_table` may key on bytes
+    :raises ValueError: if tables and arrays nest more than 32 deep, below this table.
     """
+    return _encode_table(pieces, table, 0)
+
+
+def _encode_table(pieces: list[bytes], table: dict[Any, Any] | None,
+                  depth: int) -> int:
+    """Encode a table enclosed by *depth* tables and arrays."""
+    if depth > _MAX_FIELD_NESTING_DEPTH:
+        raise ValueError(_NESTING_MESSAGE)
     table = table or {}
     length_index = len(pieces)
     # placeholder overwritten by pieces[length_index] below
@@ -157,7 +167,7 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
     tablesize = 0
     for (key, value) in table.items():
         tablesize += encode_short_string(pieces, key)
-        tablesize += encode_value(pieces, value)
+        tablesize += _encode_value(pieces, value, depth + 1)
 
     pieces[length_index] = _PACK_UINT.pack(tablesize)
     return tablesize + 4
@@ -165,12 +175,18 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
 
 def encode_value(pieces: list[bytes], value: Any) -> int:
     """
-    Encode the value passed in and append it to the pieces list returning the the size of the
-    encoded value.
+    Encode the value passed in and append it to the pieces list returning the size of the encoded
+    value.
 
     :param pieces: Already encoded values
     :param value: The value to encode
+    :raises ValueError: if tables and arrays nest more than 32 deep, below this value.
     """
+    return _encode_value(pieces, value, 0)
+
+
+def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
+    """Encode a value enclosed by *depth* tables and arrays."""
     if isinstance(value, str):
         value = value.encode('UTF-8')
         pieces.append(_PACK_TAG_UINT.pack(b'S', len(value)))
@@ -251,11 +267,13 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         return 9
     if isinstance(value, dict):
         pieces.append(b'F')
-        return 1 + encode_table(pieces, value)
+        return 1 + _encode_table(pieces, value, depth)
     if isinstance(value, list):
+        if depth > _MAX_FIELD_NESTING_DEPTH:
+            raise ValueError(_NESTING_MESSAGE)
         list_pieces: list[Any] = []
         for val in value:
-            encode_value(list_pieces, val)
+            _encode_value(list_pieces, val, depth + 1)
         piece = b''.join(list_pieces)
         pieces.append(_PACK_TAG_UINT.pack(b'A', len(piece)))
         pieces.append(piece)
@@ -301,9 +319,7 @@ class _FieldNestingError(exceptions.InvalidFrameError):
 
 
 def _nesting_error() -> _FieldNestingError:
-    return _FieldNestingError(
-        f'field tables and arrays nest more than {_MAX_FIELD_NESTING_DEPTH} deep'
-    )
+    return _FieldNestingError(_NESTING_MESSAGE)
 
 
 def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:

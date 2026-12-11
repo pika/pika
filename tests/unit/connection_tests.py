@@ -530,16 +530,22 @@ class ConnectionTests(unittest.TestCase):
             0, self.connection.ON_CONNECTION_ERROR, dummy_callback, False)
 
     def test_on_data_available_propagates_overly_nested_table(self):
-        # The adapter ends the stream, as for any malformed frame; before Start
-        # is processed, the open error is `IncompatibleProtocolError`.
-        server_properties = {}
-        for _ in range(33):
-            server_properties = {'k': server_properties}
-        method = spec.Connection.Start(server_properties=server_properties)
+        # Built by hand because encode_table refuses this depth; the innermost
+        # table is empty, so the decoder must refuse a container with no members.
+        inner = b'F\x00\x00\x00\x00'
+        for _ in range(32):
+            body = b'\x01k' + inner
+            inner = b'F' + struct.pack('>I', len(body)) + body
+        body = b'\x01k' + inner
+        server_properties = struct.pack('>I', len(body)) + body
+        payload = (struct.pack('>IBB', spec.Connection.Start.INDEX, 0, 9) +
+                   server_properties + struct.pack('>I', 5) + b'PLAIN' +
+                   struct.pack('>I', 5) + b'en_US')
+        raw_frame = (struct.pack('>BHI', spec.FRAME_METHOD, 0, len(payload)) +
+                     payload + b'\xce')
         with self.assertRaisesRegex(exceptions.InvalidFrameError,
                                     'more than 32 deep'):
-            self.connection._on_data_available(
-                frame.Method(0, method).marshal())
+            self.connection._on_data_available(raw_frame)
 
     def test_channel(self):
         """Test the channel method."""
@@ -1708,6 +1714,28 @@ class ConnectionTests(unittest.TestCase):
             self.connection._send_method(channel_number=1,
                                          method=method,
                                          content=(properties, body))
+
+        _adapter_emit_data.assert_not_called()
+        self.assertEqual(0, self.connection.frames_sent)
+        self.assertEqual(0, self.connection.bytes_sent)
+
+    @mock.patch.object(ConstructibleConnection,
+                       '_adapter_emit_data',
+                       spec_set=connection.Connection._adapter_emit_data)
+    def test_basic_publish_rejects_deep_headers_without_sending(
+            self, _adapter_emit_data):
+        headers = {}
+        for _ in range(33):
+            headers = {'k': headers}
+        channel_obj = channel.Channel(self.connection, 1, None)
+        channel_obj._set_state(channel_obj.OPEN)
+
+        with self.assertRaisesRegex(ValueError, 'more than 32 deep'):
+            channel_obj.basic_publish(
+                '',
+                'rk',
+                b'body',
+                properties=spec.BasicProperties(headers=headers))
 
         _adapter_emit_data.assert_not_called()
         self.assertEqual(0, self.connection.frames_sent)
