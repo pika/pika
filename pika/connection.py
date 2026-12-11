@@ -1894,8 +1894,8 @@ class Connection(abc.ABC):
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
         if len(self._channels) < limit:
             return
-        # A closed channel no longer counts: its CloseOk goes out before any Channel.Open a close
-        # callback sends, and the broker handles frames in order. A closing channel still counts.
+        # A closed channel no longer counts: the broker frees it before sending CloseOk, or on
+        # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
         in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
         if in_use >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
@@ -1903,20 +1903,17 @@ class Connection(abc.ABC):
 
     def _next_channel_number(self) -> int:
         """
-        Return the lowest free number within `channel_max`, or else the lowest held by a closed
-        channel.
+        Return the lowest number within `channel_max` that no channel holds.
 
-        :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`.
+        :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`, or a
+            closed channel whose close callbacks are still running holds the only free number.
         """
         self._check_free_channel()
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
         for num in range(1, min(limit, len(self._channels) + 1) + 1):
             if num not in self._channels:
                 return num
-        # Only at the limit: the closed holder's own close callbacks may still be running.
-        for num in range(1, limit + 1):
-            if self._channels[num].is_closed:
-                return num
+        # Leave a closed holder's number to an explicit reuse from its own close callbacks.
         raise exceptions.NoFreeChannels(host=self.params.host,
                                         port=self.params.port)
 

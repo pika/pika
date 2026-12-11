@@ -107,17 +107,25 @@ class ChannelReopenTests(unittest.TestCase):
                     [(f.channel_number, f.method.NAME) for f in sent[-2:]],
                     [(5, 'Channel.CloseOk'), (expected, 'Channel.Open')])
 
-    def test_close_callback_reuses_the_closed_number_within_channel_max(self):
+    def test_close_callback_at_channel_max_leaves_the_number_to_reuse(self):
         self.connection.params.channel_max = 5
         for number in range(1, 5):
             self.connection.channel(number)
-        self.channel.add_on_close_callback(lambda ch, reason: setattr(
-            self, 'replacement', self.connection.channel()))
-        self.channel.close()
-        self.receive(spec.Channel.CloseOk())
-        self.assertEqual(self.replacement.channel_number, 5)
-        self.assertIs(self.connection._channels[5], self.replacement)
-        self.assertTrue(self.replacement.is_opening)
+        results = []
+
+        def open_automatic(ch, reason):
+            try:
+                self.connection.channel()
+            except exceptions.NoFreeChannels:
+                results.append('NoFreeChannels')
+
+        self.channel.add_on_close_callback(open_automatic)
+        self.channel.add_on_close_callback(lambda ch, reason: results.append(
+            self.connection.channel(ch.channel_number)))
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        self.assertEqual(results[0], 'NoFreeChannels')
+        self.assertIs(self.connection._channels[5], results[1])
+        self.assertTrue(results[1].is_opening)
 
     def test_close_callback_gets_a_free_number_before_the_closed_one(self):
         for number in range(1, 5):

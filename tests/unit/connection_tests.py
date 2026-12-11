@@ -602,11 +602,13 @@ class ConnectionTests(unittest.TestCase):
         closed_channel = mock.Mock(is_closed=True)
         self.connection._channels = {
             1: open_channel,
-            2: closed_channel,
-            3: open_channel,
+            3: closed_channel,
             100: closed_channel
         }
         self.assertEqual(self.connection._next_channel_number(), 2)
+        self.connection._channels[2] = closed_channel
+        with self.assertRaises(exceptions.NoFreeChannels):
+            self.connection._next_channel_number()
 
     def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
         self.connection.params.channel_max = 1
