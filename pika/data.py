@@ -218,8 +218,8 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         sign, digits, exponent = value.as_tuple()
         assert isinstance(exponent, int)  # guaranteed by is_finite() above
         # A nonzero mantissa in signed 32-bit has at most 10 digits; reject
-        # longer ones before building an int with up to ~10**18 digits.
-        if digits != (0,) and len(digits) + max(exponent, 0) > 10:
+        # longer ones before the exponent expands them into a huge int.
+        if len(digits) + max(exponent, 0) > 10 and any(digits):
             raise exceptions.UnencodableDecimalError(value)
         raw = 0
         for digit in digits:

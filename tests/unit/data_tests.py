@@ -36,6 +36,36 @@ def _containers(value):
     return count, value
 
 
+class _UnexpandableExponent(int):
+    """An exponent whose power of ten fails, so expanding it fails the test."""
+
+    def __rpow__(self, base):
+        raise AssertionError('the exponent was expanded')
+
+
+_UNEXPANDABLE_EXPONENT = _UnexpandableExponent(10**8)
+
+
+class _UnbuildableDigits(tuple):
+    """Digits that fail past the first, so building the mantissa fails the test."""
+
+    def __iter__(self):
+        yield self[0]
+        raise AssertionError('the mantissa was built')
+
+
+class _UnexpandableDecimal(decimal.Decimal):
+    """A one-valued Decimal whose as_tuple() reports the given digits and exponent."""
+
+    def __new__(cls, digits, exponent):
+        self = super().__new__(cls, 1)
+        self._tuple = decimal.DecimalTuple(0, digits, exponent)
+        return self
+
+    def as_tuple(self):
+        return self._tuple
+
+
 class DataTests(unittest.TestCase):
 
     FIELD_TBL_ENCODED = (
@@ -251,17 +281,34 @@ class DataTests(unittest.TestCase):
 
     def test_encode_decimal_huge_exponent_is_rejected_without_expanding_it(
             self):
-        # Each of these used to build a huge int before the range check.
-        for text in ('1E+100000000', '-9E+999999999', '1' * 100000):
-            with self.subTest(text=text[:16]):
+        for digits in ((1,), (9, 9)):
+            with self.subTest(digits=digits):
+                value = _UnexpandableDecimal(digits, _UNEXPANDABLE_EXPONENT)
                 self.assertRaises(exceptions.UnencodableDecimalError,
-                                  data.encode_value, [], decimal.Decimal(text))
+                                  data.encode_value, [], value)
 
-    def test_encode_decimal_zero_with_huge_exponent(self):
+    def test_encode_decimal_long_mantissa_is_rejected_before_it_is_built(self):
+        value = _UnexpandableDecimal(_UnbuildableDigits((1,) * 11), -5)
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], value)
+
+    def test_encode_decimal_zero_with_huge_exponent_encodes_zero(self):
         pieces = []
-        self.assertEqual(
-            data.encode_value(pieces, decimal.Decimal('0E+100000000')), 6)
+        value = _UnexpandableDecimal((0,), _UNEXPANDABLE_EXPONENT)
+        self.assertEqual(data.encode_value(pieces, value), 6)
         self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x00')
+
+    def test_encode_decimal_at_the_signed_32_bit_bounds(self):
+        for value, raw in (('-2147483648', -2**31), ('2147483647', 2**31 - 1),
+                           ('-2147483.648', -2**31)):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, decimal.Decimal(value))
+                self.assertEqual(b''.join(pieces)[2:], struct.pack('>i', raw))
+        for value in ('2147483648', '-2147483649'):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableDecimalError,
+                                  data.encode_value, [], decimal.Decimal(value))
 
     def test_encode_decimal_largest_positive_exponent(self):
         pieces = []
