@@ -73,26 +73,60 @@ class ChannelReopenTests(unittest.TestCase):
         callback.assert_called_once()
         stale.assert_not_called()
 
-    def _open_new_number_on_close(self):
-        # The broker frees the closed channel's slot before these callbacks run.
+    def _open_new_number_on_close(self, number):
         self.connection.params.channel_max = 1
         self.opened = []
         self.channel.add_on_close_callback(
             lambda ch, reason: self.opened.append(
-                self.connection.channel(6).channel_number))
+                self.connection.channel(number).channel_number))
 
     def test_client_close_callback_opens_a_new_number_at_channel_max(self):
-        self._open_new_number_on_close()
-        self.channel.close()
-        self.receive(spec.Channel.CloseOk())
-        self.assertEqual(self.opened, [6])
-        self.assertEqual(list(self.connection._channels), [6])
+        for number, expected in ((6, 6), (None, 1)):
+            with self.subTest(number=number):
+                self.setUp()
+                self._open_new_number_on_close(number)
+                self.channel.close()
+                self.receive(spec.Channel.CloseOk())
+                self.assertEqual(self.opened, [expected])
+                self.assertEqual(list(self.connection._channels), [expected])
 
     def test_broker_close_callback_opens_a_new_number_at_channel_max(self):
-        self._open_new_number_on_close()
-        self.receive(spec.Channel.Close(404, 'missing queue'))
-        self.assertEqual(self.opened, [6])
-        self.assertEqual(list(self.connection._channels), [6])
+        for number, expected in ((6, 6), (None, 1)):
+            with self.subTest(number=number):
+                self.setUp()
+                self._open_new_number_on_close(number)
+                self.receive(spec.Channel.Close(404, 'missing queue'))
+                self.assertEqual(self.opened, [expected])
+                self.assertEqual(list(self.connection._channels), [expected])
+                # The broker frees channel 5 only on reading this CloseOk, so it must precede the Open.
+                sent = [
+                    frame.decode_frame(call[0][0])[1] for call in
+                    self.connection._adapter_emit_data.call_args_list
+                ]
+                self.assertEqual(
+                    [(f.channel_number, f.method.NAME) for f in sent[-2:]],
+                    [(5, 'Channel.CloseOk'), (expected, 'Channel.Open')])
+
+    def test_close_callback_reuses_the_closed_number_within_channel_max(self):
+        self.connection.params.channel_max = 5
+        for number in range(1, 5):
+            self.connection.channel(number)
+        self.channel.add_on_close_callback(lambda ch, reason: setattr(
+            self, 'replacement', self.connection.channel()))
+        self.channel.close()
+        self.receive(spec.Channel.CloseOk())
+        self.assertEqual(self.replacement.channel_number, 5)
+        self.assertIs(self.connection._channels[5], self.replacement)
+        self.assertTrue(self.replacement.is_opening)
+
+    def test_closing_channel_counts_against_channel_max(self):
+        self.connection.params.channel_max = 1
+        self.channel.close()
+        for number in (None, 6):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.NoFreeChannels):
+                self.connection.channel(number)
+        self.assertEqual(list(self.connection._channels), [5])
 
     def test_close_callback_cannot_open_two_channels_at_channel_max(self):
         self.connection.params.channel_max = 1

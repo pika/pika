@@ -596,14 +596,17 @@ class ConnectionTests(unittest.TestCase):
                 self.connection.channel(number)
         self.connection._create_channel.assert_not_called()
 
-    def test_next_channel_number_stops_at_max_channels(self):
-        # Every number is taken, one of them by a closed channel awaiting cleanup.
+    def test_next_channel_number_stays_within_channel_max(self):
+        self.connection.params.channel_max = 3
+        open_channel = mock.Mock(is_closed=False)
+        closed_channel = mock.Mock(is_closed=True)
         self.connection._channels = {
-            number: mock.Mock(is_closed=number == 1)
-            for number in range(1, channel.MAX_CHANNELS + 1)
+            1: open_channel,
+            2: closed_channel,
+            3: open_channel,
+            100: closed_channel
         }
-        with self.assertRaises(exceptions.NoFreeChannels):
-            self.connection._next_channel_number()
+        self.assertEqual(self.connection._next_channel_number(), 2)
 
     def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
         self.connection.params.channel_max = 1

@@ -1480,15 +1480,16 @@ class Connection(abc.ABC):
             raise ValueError(
                 f'channel_number must be between 1 and {pika.channel.MAX_CHANNELS}, '
                 f'but got {channel_number!r}')
-        elif channel_number in self._channels:
-            existing = self._channels[channel_number]
-            if not existing.is_closed:
-                raise ValueError(
-                    f'channel_number {channel_number} is already in use')
-            self._check_free_channel()
-            existing._cleanup()
+        elif (channel_number in self._channels and
+              not self._channels[channel_number].is_closed):
+            raise ValueError(
+                f'channel_number {channel_number} is already in use')
         else:
             self._check_free_channel()
+
+        existing = self._channels.get(channel_number)
+        if existing is not None:
+            existing._cleanup()
 
         self._channels[channel_number] = self._create_channel(
             channel_number, on_open_callback)
@@ -1891,24 +1892,26 @@ class Connection(abc.ABC):
     def _check_free_channel(self) -> None:
         """Raise `NoFreeChannels` if another channel would exceed the negotiated `channel_max`."""
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
-        # A closed channel awaiting cleanup no longer counts: the broker freed its slot when it
-        # saw the CloseOk, before the close callbacks that may open a replacement run.
+        if len(self._channels) < limit:
+            return
+        # A closed channel no longer counts: its CloseOk goes out before any Channel.Open a close
+        # callback sends, and the broker handles frames in order. A closing channel still counts.
         in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
         if in_use >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
                                             port=self.params.port)
 
     def _next_channel_number(self) -> int:
-        """Return the next available channel number or raise an exception."""
-        self._check_free_channel()
+        """
+        Return the lowest number within `channel_max` that is free or held by a closed channel.
 
-        for num in range(1, len(self._channels) + 1):
-            if num not in self._channels:
-                return num
-        if len(self._channels) >= pika.channel.MAX_CHANNELS:
-            raise exceptions.NoFreeChannels(host=self.params.host,
-                                            port=self.params.port)
-        return len(self._channels) + 1
+        :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`.
+        """
+        self._check_free_channel()
+        limit = self.params.channel_max or pika.channel.MAX_CHANNELS
+        return next(
+            num for num in range(1, limit + 1)
+            if num not in self._channels or self._channels[num].is_closed)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """
