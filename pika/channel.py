@@ -587,6 +587,7 @@ class Channel:
         :param properties: Basic.properties
         :param mandatory: The mandatory flag
         :raises TypeError: if *body* is not `bytes` or `str`, or a header key is not a string
+        :raises ValueError: if the headers nest tables and arrays more than 32 deep.
         """
         self._raise_if_not_open()
         self._publish_marshaled(

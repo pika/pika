@@ -239,6 +239,19 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(ValueError):
             params.blocked_connection_timeout = _NonFloatNaN()
 
+    def test_client_properties_rejects_a_table_it_cannot_encode(self):
+        params = connection.Parameters()
+        nested = 1
+        for _ in range(32):
+            nested = {'k': nested}
+        params.client_properties = {'k': nested}
+        self.assertEqual(params.client_properties, {'k': nested})
+        with self.assertRaisesRegex(ValueError, 'more than 32 deep'):
+            params.client_properties = {'k': {'k': nested}}
+        with self.assertRaises(pika.exceptions.UnsupportedAMQPFieldException):
+            params.client_properties = {'k': {1, 2}}
+        self.assertEqual(params.client_properties, {'k': nested})
+
     def test_channel_max(self):
         params = connection.Parameters()
 
