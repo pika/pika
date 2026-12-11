@@ -28,12 +28,53 @@ def _nested_table(containers, kinds='F'):
     return struct.pack('>I', len(body)) + body
 
 
+def _nested_python_table(containers, kinds='F'):
+    """Build a dict holding *containers* dicts and lists, counting itself."""
+    value = 1
+    for index in range(containers - 1):
+        if kinds[index % len(kinds)] == 'A':
+            value = [value]
+        else:
+            value = {'k': value}
+    return {'k': value}
+
+
 def _containers(value):
     count = 0
     while isinstance(value, (dict, list)):
         count += 1
         value = value['k'] if isinstance(value, dict) else value[0]
     return count, value
+
+
+class _UnexpandableExponent(int):
+    """An exponent whose power of ten fails, so expanding it fails the test."""
+
+    def __rpow__(self, base):
+        raise AssertionError('the exponent was expanded')
+
+
+_UNEXPANDABLE_EXPONENT = _UnexpandableExponent(10**8)
+
+
+class _UnbuildableDigits(tuple):
+    """Digits that fail past the first, so building the mantissa fails the test."""
+
+    def __iter__(self):
+        yield self[0]
+        raise AssertionError('the mantissa was built')
+
+
+class _UnexpandableDecimal(decimal.Decimal):
+    """A one-valued Decimal whose as_tuple() reports the given digits and exponent."""
+
+    def __new__(cls, digits, exponent, sign=0):
+        self = super().__new__(cls, 1)
+        self._tuple = decimal.DecimalTuple(sign, digits, exponent)
+        return self
+
+    def as_tuple(self):
+        return self._tuple
 
 
 class DataTests(unittest.TestCase):
@@ -249,6 +290,50 @@ class DataTests(unittest.TestCase):
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], value)
 
+    def test_encode_decimal_huge_exponent_is_rejected_without_expanding_it(
+            self):
+        for sign, digits in ((0, (1,)), (1, (9, 9))):
+            with self.subTest(sign=sign, digits=digits):
+                value = _UnexpandableDecimal(digits, _UNEXPANDABLE_EXPONENT,
+                                             sign)
+                self.assertRaises(exceptions.UnencodableDecimalError,
+                                  data.encode_value, [], value)
+
+    def test_encode_decimal_long_mantissa_is_rejected_before_it_is_built(self):
+        value = _UnexpandableDecimal(_UnbuildableDigits((1,) * 11), -5)
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], value)
+
+    def test_encode_decimal_zero_with_huge_exponent_encodes_zero(self):
+        pieces = []
+        value = _UnexpandableDecimal((0,), _UNEXPANDABLE_EXPONENT)
+        self.assertEqual(data.encode_value(pieces, value), 6)
+        self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x00')
+
+    def test_encode_decimal_at_the_signed_32_bit_bounds(self):
+        for value, decimals, raw in (('-2147483648', 0, -2**31), ('2147483647',
+                                                                  0, 2**31 - 1),
+                                     ('-2147483.648', 3, -2**31)):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, decimal.Decimal(value))
+                self.assertEqual(b''.join(pieces),
+                                 struct.pack('>cBi', b'D', decimals, raw))
+        for value in ('2147483648', '-2147483649'):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableDecimalError,
+                                  data.encode_value, [], decimal.Decimal(value))
+
+    def test_encode_decimal_largest_positive_exponent(self):
+        pieces = []
+        data.encode_value(pieces, decimal.Decimal('2E+9'))
+        self.assertEqual(b''.join(pieces),
+                         struct.pack('>cBi', b'D', 0, 2 * 10**9))
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], decimal.Decimal('3E+9'))
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], decimal.Decimal('1E+10'))
+
     def test_encode_decimal_nan(self):
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], decimal.Decimal('NaN'))
@@ -450,6 +535,17 @@ class DataTests(unittest.TestCase):
                             exceptions.InvalidFrameError, 'more than 32 deep'):
                     data.decode_table(_nested_table(containers, kinds), 0)
 
+    def test_decode_table_rejects_an_empty_container_past_the_limit(self):
+        for empty in (b'A\x00\x00\x00\x00', b'F\x00\x00\x00\x00'):
+            value = empty
+            for _ in range(32):
+                body = b'\x01k' + value
+                value = b'F' + struct.pack('>I', len(body)) + body
+            body = b'\x01k' + value
+            with self.subTest(empty=empty[:1]), self.assertRaisesRegex(
+                    exceptions.InvalidFrameError, 'more than 32 deep'):
+                data.decode_table(struct.pack('>I', len(body)) + body, 0)
+
     def test_decode_value_counts_a_top_level_container(self):
         for containers, decodes in ((32, True), (33, False)):
             inner = _nested_table(containers)
@@ -512,3 +608,47 @@ class DataTests(unittest.TestCase):
                                      'more than 32 deep')
                     self.assertIsInstance(decoded.decode_error,
                                           exceptions.InvalidFrameError)
+
+    def test_encode_table_encodes_nesting_at_the_limit(self):
+        for kinds in ('F', 'A', 'FA', 'AF'):
+            with self.subTest(kinds=kinds):
+                table = _nested_python_table(33, kinds)
+                pieces = []
+                data.encode_table(pieces, table)
+                decoded, _ = data.decode_table(b''.join(pieces), 0)
+                self.assertEqual(decoded, table)
+
+    def test_encode_table_rejects_nesting_past_the_limit(self):
+        for kinds in ('F', 'A', 'FA', 'AF'):
+            for containers in (34, 2000):
+                with self.subTest(
+                        kinds=kinds,
+                        containers=containers), self.assertRaisesRegex(
+                            ValueError, 'more than 32 deep'):
+                    data.encode_table([],
+                                      _nested_python_table(containers, kinds))
+
+    def test_encode_value_counts_a_top_level_container(self):
+        for containers, encodes in ((32, True), (33, False)):
+            value = [_nested_python_table(containers)]
+            with self.subTest(containers=containers + 1):
+                if encodes:
+                    pieces = []
+                    data.encode_value(pieces, value)
+                    decoded, _ = data.decode_value(b''.join(pieces), 0)
+                    self.assertEqual(decoded, value)
+                else:
+                    with self.assertRaisesRegex(ValueError,
+                                                'more than 32 deep'):
+                        data.encode_value([], value)
+
+    def test_encode_rejects_cyclic_containers(self):
+        cyclic_dict = {}
+        cyclic_dict['self'] = cyclic_dict
+        cyclic_list = []
+        cyclic_list.append(cyclic_list)
+        for value in ({'a': cyclic_dict}, {'a': cyclic_list}):
+            name = type(value['a']).__name__
+            with self.subTest(value=name), self.assertRaisesRegex(
+                    ValueError, 'more than 32 deep'):
+                data.encode_table([], value)
