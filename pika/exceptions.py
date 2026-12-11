@@ -404,6 +404,8 @@ class UnsupportedAMQPFieldException(ProtocolSyntaxError):
     # args[0] holds the frame pieces encoded so far, which may carry other headers' values (#1909).
     @override
     def __str__(self) -> str:
+        if len(self.args) < 2:
+            return super().__str__()
         return f'Unsupported field kind {type(self.args[1])}'
 
     @override
@@ -441,9 +443,10 @@ class WorkQueueFullError(AMQPConnectionError):
 
 def _bounded_value(value: Any) -> str:
     """Return `str(value)` cut to 300 characters, without spelling out a huge int (#1910)."""
-    if isinstance(value, int) and value.bit_length() > 1000:
+    if isinstance(value, int) and value.bit_length() > 996:
         return f'an int of {value.bit_length()} bits'
-    return f'{value!s:.300}'
+    text = str(value)
+    return text if len(text) <= 300 else f'{text[:300]}...'
 
 
 class _UnencodableValueError(AMQPError):
@@ -453,6 +456,8 @@ class _UnencodableValueError(AMQPError):
 
     @override
     def __str__(self) -> str:
+        if not self.args:
+            return self._DESCRIPTION
         return f'{self._DESCRIPTION}: {_bounded_value(self.args[0])}'
 
     @override

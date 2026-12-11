@@ -393,12 +393,28 @@ class ExceptionTests(unittest.TestCase):
             'representation (outside signed 64-bit): 9223372036854775808')
 
     def test_unencodable_long_error_text_summarizes_a_huge_int(self):
-        # Past 4300 digits, str(int) raises ValueError on Python 3.11+ and 3.7.14+.
+        # Past 4300 digits, str(int) raises ValueError on every patched Python (CVE-2020-10735).
         error = exceptions.UnencodableLongError(10**5000)
         self.assertEqual(
             str(error), 'integer value has no AMQP field-table representation '
             '(outside signed 64-bit): an int of 16610 bits')
         self.assertEqual(repr(error), f'UnencodableLongError: {error}')
+
+    def test_encode_error_text_survives_missing_args(self):
+        for error in (exceptions.ShortStringTooLong(),
+                      exceptions.UnsupportedAMQPFieldException('x')):
+            with self.subTest(type(error).__name__):
+                str(error)
+                repr(error)
+
+    def test_encode_error_text_shows_a_value_whole_or_marks_the_cut(self):
+        self.assertTrue(
+            str(exceptions.UnencodableLongError(2**995)).endswith(str(2**995)))
+        self.assertTrue(
+            str(exceptions.UnencodableLongError(
+                10**300)).endswith('an int of 997 bits'))
+        self.assertTrue(
+            str(exceptions.ShortStringTooLong('x' * 301)).endswith('x...'))
 
     def test_unencodable_value_text_is_bounded(self):
         for error in (
