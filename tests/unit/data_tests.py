@@ -57,9 +57,9 @@ class _UnbuildableDigits(tuple):
 class _UnexpandableDecimal(decimal.Decimal):
     """A one-valued Decimal whose as_tuple() reports the given digits and exponent."""
 
-    def __new__(cls, digits, exponent):
+    def __new__(cls, digits, exponent, sign=0):
         self = super().__new__(cls, 1)
-        self._tuple = decimal.DecimalTuple(0, digits, exponent)
+        self._tuple = decimal.DecimalTuple(sign, digits, exponent)
         return self
 
     def as_tuple(self):
@@ -281,9 +281,10 @@ class DataTests(unittest.TestCase):
 
     def test_encode_decimal_huge_exponent_is_rejected_without_expanding_it(
             self):
-        for digits in ((1,), (9, 9)):
-            with self.subTest(digits=digits):
-                value = _UnexpandableDecimal(digits, _UNEXPANDABLE_EXPONENT)
+        for sign, digits in ((0, (1,)), (1, (9, 9))):
+            with self.subTest(sign=sign, digits=digits):
+                value = _UnexpandableDecimal(digits, _UNEXPANDABLE_EXPONENT,
+                                             sign)
                 self.assertRaises(exceptions.UnencodableDecimalError,
                                   data.encode_value, [], value)
 
@@ -299,12 +300,14 @@ class DataTests(unittest.TestCase):
         self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x00')
 
     def test_encode_decimal_at_the_signed_32_bit_bounds(self):
-        for value, raw in (('-2147483648', -2**31), ('2147483647', 2**31 - 1),
-                           ('-2147483.648', -2**31)):
+        for value, decimals, raw in (('-2147483648', 0, -2**31), ('2147483647',
+                                                                  0, 2**31 - 1),
+                                     ('-2147483.648', 3, -2**31)):
             with self.subTest(value=value):
                 pieces = []
                 data.encode_value(pieces, decimal.Decimal(value))
-                self.assertEqual(b''.join(pieces)[2:], struct.pack('>i', raw))
+                self.assertEqual(b''.join(pieces),
+                                 struct.pack('>cBi', b'D', decimals, raw))
         for value in ('2147483648', '-2147483649'):
             with self.subTest(value=value):
                 self.assertRaises(exceptions.UnencodableDecimalError,
