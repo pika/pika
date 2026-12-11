@@ -530,9 +530,11 @@ class Channel:
             - body: bytes
         :param auto_ack: Tell the broker to not expect a reply
         :raises ValueError:
+        :raises ChannelWrongStateError: if the channel is not open
         """
         validators.require_string(queue, 'queue')
         validators.require_callback(callback)
+        self._raise_if_not_open()
         if self._on_getok_callback is not None:
             raise exceptions.DuplicateGetOkCallback()
         self._on_getok_callback = callback

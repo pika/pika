@@ -971,6 +971,16 @@ class ChannelTests(unittest.TestCase):
         send_method.assert_called_once_with(
             spec.Basic.Get(queue='test-queue', no_ack=True))
 
+    @mock.patch('pika.channel.Channel._send_method')
+    def test_basic_get_raises_channel_wrong_state(self, send_method):
+        for state in (self.obj.CLOSED, self.obj.CLOSING, self.obj.OPENING):
+            with self.subTest(state=state):
+                self.obj._set_state(state)
+                with self.assertRaises(exceptions.ChannelWrongStateError):
+                    self.obj.basic_get('test-queue', mock.Mock())
+                self.assertIsNone(self.obj._on_getok_callback)
+        send_method.assert_not_called()
+
     def test_basic_nack_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError,
                           self.obj.basic_nack, 0, False, True)
