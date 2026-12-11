@@ -536,7 +536,7 @@ class ConnectionTests(unittest.TestCase):
     def test_next_channel_number_returns_lowest_unused(self):
         """_next_channel_number must return lowest available channel number."""
         for channel_num in range(1, 50):
-            self.connection._channels[channel_num] = True
+            self.connection._channels[channel_num] = mock.Mock(is_closed=False)
         expectation = random.randint(5, 49)
         del self.connection._channels[expectation]
         self.assertEqual(self.connection._next_channel_number(), expectation)
@@ -703,6 +703,51 @@ class ConnectionTests(unittest.TestCase):
         self.connection._add_channel_callbacks = mock.Mock()
         self.connection.channel(101)
         self.connection._create_channel.assert_called_once_with(101, None)
+
+    def test_channel_raises_no_free_channels_at_negotiated_channel_max(self):
+        # setUp registers channel 1, so a limit of 1 leaves no room for a new channel.
+        self.connection.params.channel_max = 1
+        self.connection._create_channel = mock.Mock()
+        for number in (None, 0, 2):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.NoFreeChannels):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+        self.assertEqual(list(self.connection._channels), [1])
+
+    def test_channel_reports_an_invalid_number_before_the_limit(self):
+        self.connection.params.channel_max = 1
+        self.connection._create_channel = mock.Mock()
+        for number, message in ((-1, 'must be between'),
+                                (channel.MAX_CHANNELS + 1,
+                                 'must be between'), (1, 'already in use')):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    ValueError, message):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+
+    def test_next_channel_number_stays_within_channel_max(self):
+        self.connection.params.channel_max = 3
+        open_channel = mock.Mock(is_closed=False)
+        closed_channel = mock.Mock(is_closed=True)
+        self.connection._channels = {
+            1: open_channel,
+            3: closed_channel,
+            100: closed_channel
+        }
+        self.assertEqual(self.connection._next_channel_number(), 2)
+        self.connection._channels[2] = closed_channel
+        with self.assertRaises(exceptions.NoFreeChannels):
+            self.connection._next_channel_number()
+
+    def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
+        self.connection.params.channel_max = 1
+        self.channel.is_open = False
+        self.channel.is_closed = True
+        self.connection._create_channel = mock.Mock()
+        self.connection._add_channel_callbacks = mock.Mock()
+        self.connection.channel(1)
+        self.connection._create_channel.assert_called_once_with(1, None)
 
     def test_channel_with_number_out_of_range_raises_without_creating(self):
         self.connection._create_channel = mock.Mock()

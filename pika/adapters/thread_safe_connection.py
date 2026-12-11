@@ -2588,6 +2588,7 @@ class Connection:
         :param timeout: Seconds to wait for Channel.OpenOk. Defaults to [`DEFAULT_RPC_TIMEOUT`][pika.adapters.thread_safe_connection.DEFAULT_RPC_TIMEOUT]
             (10 s). Pass ``None`` to wait indefinitely.
         :raises Exception: if the connection is closed before the channel opens.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         :raises TimeoutError: if *timeout* expires before the channel opens.
         """
         ready = threading.Event()
