@@ -572,9 +572,7 @@ class ConnectionTests(unittest.TestCase):
             0, self.connection.ON_CONNECTION_ERROR, dummy_callback, False)
 
     def test_on_data_available_propagates_overly_nested_table(self):
-        # The adapter wraps the raised InvalidFrameError in StreamLostError;
-        # Connection._on_stream_terminated keeps it rather than reporting
-        # IncompatibleProtocolError.
+        # Wrapped as the adapter does, in BaseConnection._proto_connection_lost.
         server_properties = {}
         for _ in range(33):
             server_properties = {'k': server_properties}
@@ -601,7 +599,47 @@ class ConnectionTests(unittest.TestCase):
         conn_exc = process_mock.call_args_list[0][0][4]
         self.assertIs(type(conn_exc), exceptions.StreamLostError)
         self.assertIs(conn_exc.__cause__, raised.exception)
-        self.assertIn('Invalid frame received', repr(conn_exc))
+
+    def _stream_lost_before_open(self, state, cause):
+        """Return the open error reported for a stream lost in *state* with *cause*."""
+        with mock.patch.object(self.connection.callbacks,
+                               'process') as process_mock:
+            self.connection._adapter_disconnect_stream = mock.Mock()
+            self.connection._set_connection_state(state)
+            self.connection._opened = False
+            stream_err = exceptions.StreamLostError(
+                f'Stream connection lost: {cause!r}')
+            stream_err.__cause__ = cause
+            self.connection._on_stream_terminated(stream_err)
+        return process_mock.call_args_list[0][0][4]
+
+    def test_a_frame_pika_could_not_handle_is_not_reported_as_a_guess(self):
+        for state in (self.connection.CONNECTION_PROTOCOL,
+                      self.connection.CONNECTION_START,
+                      self.connection.CONNECTION_TUNE):
+            for cause in (struct.error('unpack requires a buffer'),
+                          KeyError(0x000A00FF),
+                          IndexError('index out of range'),
+                          TypeError('heartbeat callback must not return None')):
+                with self.subTest(state=state, cause=type(cause).__name__):
+                    conn_exc = self._stream_lost_before_open(state, cause)
+                    self.assertIs(type(conn_exc), exceptions.StreamLostError)
+                    self.assertIs(conn_exc.__cause__, cause)
+
+    def test_a_socket_error_before_open_is_still_reported_as_a_guess(self):
+        for state, expected in (
+            (self.connection.CONNECTION_PROTOCOL,
+             exceptions.IncompatibleProtocolError),
+            (self.connection.CONNECTION_START,
+             exceptions.ProbableAuthenticationError),
+            (self.connection.CONNECTION_TUNE,
+             exceptions.ProbableAccessDeniedError),
+        ):
+            with self.subTest(state=state):
+                conn_exc = self._stream_lost_before_open(
+                    state, ConnectionResetError(104,
+                                                'Connection reset by peer'))
+                self.assertIs(type(conn_exc), expected)
 
     def test_channel(self):
         """Test the channel method."""
