@@ -127,7 +127,7 @@ class ChannelReopenTests(unittest.TestCase):
         self.assertIs(self.connection._channels[5], results[1])
         self.assertTrue(results[1].is_opening)
 
-    def test_close_callback_gets_a_free_number_before_the_closed_one(self):
+    def test_close_callback_automatic_number_skips_the_closed_one(self):
         for number in range(1, 5):
             self.connection.channel(number)
         opened = []

@@ -1459,7 +1459,9 @@ class Connection(abc.ABC):
             `bool`.
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
-        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
+            without *channel_number*, the only free number within it belongs to a closed channel
+            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
