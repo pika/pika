@@ -401,9 +401,14 @@ class InvalidFieldTypeException(ProtocolSyntaxError):
 
 class UnsupportedAMQPFieldException(ProtocolSyntaxError):
 
+    # args[0] holds the frame pieces encoded so far, which may carry other headers' values (#1909).
+    @override
+    def __str__(self) -> str:
+        return f'Unsupported field kind {type(self.args[1])}'
+
     @override
     def __repr__(self) -> str:
-        return f'{self.__class__.__name__}: Unsupported field kind {type(self.args[1])}'
+        return f'{self.__class__.__name__}: {self}'
 
 
 class MethodNotImplemented(AMQPError):
@@ -434,49 +439,49 @@ class WorkQueueFullError(AMQPConnectionError):
     """
 
 
-class ShortStringTooLong(AMQPError):
+def _bounded_value(value: Any) -> str:
+    """Return `str(value)` cut to 300 characters, without spelling out a huge int (#1910)."""
+    if isinstance(value, int) and value.bit_length() > 1000:
+        return f'an int of {value.bit_length()} bits'
+    return f'{value!s:.300}'
+
+
+class _UnencodableValueError(AMQPError):
+    """An error about one value that cannot be encoded; its text bounds the value."""
+
+    _DESCRIPTION = ''
+
+    @override
+    def __str__(self) -> str:
+        return f'{self._DESCRIPTION}: {_bounded_value(self.args[0])}'
 
     @override
     def __repr__(self) -> str:
-        return (
-            f'{self.__class__.__name__}: AMQP Short String can contain up to 255 bytes: '
-            f'{self.args[0]!s:.300}')
+        return f'{self.__class__.__name__}: {self}'
 
 
-class UnencodableDecimalError(AMQPError):
-
-    @override
-    def __repr__(self) -> str:
-        return (
-            f'{self.__class__.__name__}: decimal.Decimal value has no AMQP decimal '
-            f'representation: {self.args[0]!s:.300}')
+class ShortStringTooLong(_UnencodableValueError):
+    _DESCRIPTION = 'AMQP Short String can contain up to 255 bytes'
 
 
-class UnencodableFloatError(AMQPError):
-
-    @override
-    def __repr__(self) -> str:
-        return (
-            f'{self.__class__.__name__}: float value is not finite, which RabbitMQ '
-            f'cannot decode: {self.args[0]!s:.300}')
+class UnencodableDecimalError(_UnencodableValueError):
+    _DESCRIPTION = 'decimal.Decimal value has no AMQP decimal representation'
 
 
-class UnencodableLongError(AMQPError):
-
-    @override
-    def __repr__(self) -> str:
-        return (
-            f'{self.__class__.__name__}: integer value has no AMQP field-table '
-            f'representation (outside signed 64-bit): {self.args[0]!s:.300}')
+class UnencodableFloatError(_UnencodableValueError):
+    _DESCRIPTION = 'float value is not finite, which RabbitMQ cannot decode'
 
 
-class UnencodableTimestampError(AMQPError):
+class UnencodableLongError(_UnencodableValueError):
+    _DESCRIPTION = (
+        'integer value has no AMQP field-table representation (outside signed 64-bit)'
+    )
 
-    @override
-    def __repr__(self) -> str:
-        return (
-            f'{self.__class__.__name__}: datetime value has no AMQP timestamp '
-            f'representation (before the Unix epoch): {self.args[0]!s:.300}')
+
+class UnencodableTimestampError(_UnencodableValueError):
+    _DESCRIPTION = (
+        'datetime value has no AMQP timestamp representation (before the Unix epoch)'
+    )
 
 
 class DuplicateGetOkCallback(ChannelError):

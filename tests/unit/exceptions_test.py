@@ -351,6 +351,18 @@ class ExceptionTests(unittest.TestCase):
             "UnsupportedAMQPFieldException: Unsupported field kind <class 'int'>"
         )
 
+    def test_unsupported_field_text_leaves_out_earlier_headers(self):
+        properties = pika.spec.BasicProperties(headers={
+            'authorization': 'Bearer s3cr3t-token',
+            'bad': {1, 2}
+        })
+        with self.assertRaises(
+                exceptions.UnsupportedAMQPFieldException) as raised:
+            properties.encode()
+        for text in (str(raised.exception), repr(raised.exception)):
+            self.assertNotIn('s3cr3t', text)
+            self.assertIn("<class 'set'>", text)
+
     def test_channel_error_repr(self):
         self.assertEqual(
             repr(exceptions.ChannelError()),
@@ -379,6 +391,25 @@ class ExceptionTests(unittest.TestCase):
             repr(exceptions.UnencodableLongError(2**63)),
             'UnencodableLongError: integer value has no AMQP field-table '
             'representation (outside signed 64-bit): 9223372036854775808')
+
+    def test_unencodable_long_error_text_summarizes_a_huge_int(self):
+        # Past 4300 digits, str(int) raises ValueError on Python 3.11+ and 3.7.14+.
+        error = exceptions.UnencodableLongError(10**5000)
+        self.assertEqual(
+            str(error), 'integer value has no AMQP field-table representation '
+            '(outside signed 64-bit): an int of 16610 bits')
+        self.assertEqual(repr(error), f'UnencodableLongError: {error}')
+
+    def test_unencodable_value_text_is_bounded(self):
+        for error in (
+                exceptions.UnencodableDecimalError(decimal.Decimal('1' *
+                                                                   100000)),
+                exceptions.ShortStringTooLong(b'x' * 100000),
+        ):
+            with self.subTest(type(error).__name__):
+                self.assertLess(len(str(error)), 400)
+                self.assertEqual(repr(error),
+                                 f'{type(error).__name__}: {error}')
 
     def test_unencodable_timestamp_error_repr(self):
         value = datetime.datetime(1969, 12, 31, tzinfo=datetime.timezone.utc)
