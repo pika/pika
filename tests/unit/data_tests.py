@@ -461,6 +461,17 @@ class DataTests(unittest.TestCase):
                             exceptions.InvalidFrameError, 'more than 32 deep'):
                     data.decode_table(_nested_table(containers, kinds), 0)
 
+    def test_decode_table_rejects_an_empty_container_past_the_limit(self):
+        for empty in (b'A\x00\x00\x00\x00', b'F\x00\x00\x00\x00'):
+            value = empty
+            for _ in range(32):
+                body = b'\x01k' + value
+                value = b'F' + struct.pack('>I', len(body)) + body
+            body = b'\x01k' + value
+            with self.subTest(empty=empty[:1]), self.assertRaisesRegex(
+                    exceptions.InvalidFrameError, 'more than 32 deep'):
+                data.decode_table(struct.pack('>I', len(body)) + body, 0)
+
     def test_decode_value_counts_a_top_level_container(self):
         for containers, decodes in ((32, True), (33, False)):
             inner = _nested_table(containers)
