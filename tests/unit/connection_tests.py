@@ -530,11 +530,10 @@ class ConnectionTests(unittest.TestCase):
             0, self.connection.ON_CONNECTION_ERROR, dummy_callback, False)
 
     def test_on_data_available_propagates_overly_nested_table(self):
-        # The adapter ends the stream, as for any malformed frame; before Start
-        # is processed, the open error is `IncompatibleProtocolError`.
-        # Build wire bytes directly because encode_table refuses depth > 32.
-        inner = b'I\x00\x00\x00\x01'
-        for _ in range(33):
+        # Built by hand because encode_table refuses this depth; the innermost
+        # table is empty, so the decoder must refuse a container with no members.
+        inner = b'F\x00\x00\x00\x00'
+        for _ in range(32):
             body = b'\x01k' + inner
             inner = b'F' + struct.pack('>I', len(body)) + body
         body = b'\x01k' + inner
