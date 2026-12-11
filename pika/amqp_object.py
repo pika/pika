@@ -25,9 +25,9 @@ class AMQPObject:
 
     @override
     def __eq__(self, other: object) -> bool:
-        if other is not None:
+        if isinstance(other, AMQPObject):
             return self.__dict__ == other.__dict__
-        return False
+        return NotImplemented
 
 
 class Class(AMQPObject):
