@@ -1269,8 +1269,8 @@ class TwistedProtocolConnection(protocol.Protocol):
         """
         Create a new channel with the next available channel number or pass in a channel number to
         use. Must be non-zero if you would like to specify but it is recommended that you let Pika
-        manage the channel numbers. An invalid *channel_number* raises from this call rather than
-        failing the returned Deferred.
+        manage the channel numbers. An invalid *channel_number*, or one that would exceed
+        `channel_max`, raises from this call rather than failing the returned Deferred.
 
         A closed channel's number may be reused from `TwistedChannel.on_closed` or an errback of a
         pending call failed by the channel's close, while the connection remains open.
@@ -1281,6 +1281,7 @@ class TwistedProtocolConnection(protocol.Protocol):
             `bool`.
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         """
         d: defer.Deferred[Any] = defer.Deferred()
         self._impl.channel(channel_number, d.callback)

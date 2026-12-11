@@ -73,6 +73,44 @@ class ChannelReopenTests(unittest.TestCase):
         callback.assert_called_once()
         stale.assert_not_called()
 
+    def _open_new_number_on_close(self):
+        # The broker frees the closed channel's slot before these callbacks run.
+        self.connection.params.channel_max = 1
+        self.opened = []
+        self.channel.add_on_close_callback(
+            lambda ch, reason: self.opened.append(
+                self.connection.channel(6).channel_number))
+
+    def test_client_close_callback_opens_a_new_number_at_channel_max(self):
+        self._open_new_number_on_close()
+        self.channel.close()
+        self.receive(spec.Channel.CloseOk())
+        self.assertEqual(self.opened, [6])
+        self.assertEqual(list(self.connection._channels), [6])
+
+    def test_broker_close_callback_opens_a_new_number_at_channel_max(self):
+        self._open_new_number_on_close()
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        self.assertEqual(self.opened, [6])
+        self.assertEqual(list(self.connection._channels), [6])
+
+    def test_close_callback_cannot_open_two_channels_at_channel_max(self):
+        self.connection.params.channel_max = 1
+        results = []
+
+        def reopen_twice(ch, reason):
+            for number in (6, 5):
+                try:
+                    results.append(
+                        self.connection.channel(number).channel_number)
+                except exceptions.NoFreeChannels:
+                    results.append('NoFreeChannels')
+
+        self.channel.add_on_close_callback(reopen_twice)
+        self.channel.close()
+        self.receive(spec.Channel.CloseOk())
+        self.assertEqual(results, [6, 'NoFreeChannels'])
+
     def test_callback_exception_after_reopen_preserves_replacement(self):
         error = RuntimeError('close observer failed')
 

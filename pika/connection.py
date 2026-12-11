@@ -1459,6 +1459,7 @@ class Connection(abc.ABC):
             `bool`.
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
@@ -1484,6 +1485,7 @@ class Connection(abc.ABC):
             if not existing.is_closed:
                 raise ValueError(
                     f'channel_number {channel_number} is already in use')
+            self._check_free_channel()
             existing._cleanup()
         else:
             self._check_free_channel()
@@ -1889,7 +1891,10 @@ class Connection(abc.ABC):
     def _check_free_channel(self) -> None:
         """Raise `NoFreeChannels` if another channel would exceed the negotiated `channel_max`."""
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
-        if len(self._channels) >= limit:
+        # A closed channel awaiting cleanup no longer counts: the broker freed its slot when it
+        # saw the CloseOk, before the close callbacks that may open a replacement run.
+        in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
+        if in_use >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
                                             port=self.params.port)
 
@@ -1900,6 +1905,9 @@ class Connection(abc.ABC):
         for num in range(1, len(self._channels) + 1):
             if num not in self._channels:
                 return num
+        if len(self._channels) >= pika.channel.MAX_CHANNELS:
+            raise exceptions.NoFreeChannels(host=self.params.host,
+                                            port=self.params.port)
         return len(self._channels) + 1
 
     def _on_channel_cleanup(self, channel: Channel) -> None:

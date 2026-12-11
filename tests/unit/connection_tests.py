@@ -493,7 +493,7 @@ class ConnectionTests(unittest.TestCase):
     def test_next_channel_number_returns_lowest_unused(self):
         """_next_channel_number must return lowest available channel number."""
         for channel_num in range(1, 50):
-            self.connection._channels[channel_num] = True
+            self.connection._channels[channel_num] = mock.Mock(is_closed=False)
         expectation = random.randint(5, 49)
         del self.connection._channels[expectation]
         self.assertEqual(self.connection._next_channel_number(), expectation)
@@ -584,6 +584,26 @@ class ConnectionTests(unittest.TestCase):
                 self.connection.channel(number)
         self.connection._create_channel.assert_not_called()
         self.assertEqual(list(self.connection._channels), [1])
+
+    def test_channel_reports_an_invalid_number_before_the_limit(self):
+        self.connection.params.channel_max = 1
+        self.connection._create_channel = mock.Mock()
+        for number, message in ((-1, 'must be between'),
+                                (channel.MAX_CHANNELS + 1,
+                                 'must be between'), (1, 'already in use')):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    ValueError, message):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+
+    def test_next_channel_number_stops_at_max_channels(self):
+        # Every number is taken, one of them by a closed channel awaiting cleanup.
+        self.connection._channels = {
+            number: mock.Mock(is_closed=number == 1)
+            for number in range(1, channel.MAX_CHANNELS + 1)
+        }
+        with self.assertRaises(exceptions.NoFreeChannels):
+            self.connection._next_channel_number()
 
     def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
         self.connection.params.channel_max = 1
