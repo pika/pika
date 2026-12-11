@@ -902,9 +902,12 @@ class Channel:
         :param callback: callback(pika.frame.Method) for method Exchange.DeleteOk
         :returns:``None``. Method frame from the Exchange.Delete-ok response is delivered to
             ``callback`` when synchronous (no ok frame in nowait mode).
+        :raises TypeError: if *exchange* is neither a str nor bytes, or *callback* is not callable
+            and not ``None``.
         :raises ValueError:
         """
         self._raise_if_not_open()
+        validators.require_name(exchange, 'exchange')
         nowait = validators.rpc_completion_callback(callback)
         return self._rpc(spec.Exchange.Delete(0, exchange, if_unused,
                                               nowait), callback,
@@ -927,9 +930,13 @@ class Channel:
         :param callback: callback(pika.frame.Method) for method Exchange.UnbindOk
         :returns:``None``. Method frame from the Exchange.Unbind-ok response is delivered to
             ``callback`` when synchronous (no ok frame in nowait mode).
+        :raises TypeError: if *destination* or *source* is neither a str nor bytes, or *callback* is
+            not callable and not ``None``.
         :raises ValueError:
         """
         self._raise_if_not_open()
+        validators.require_name(destination, 'destination')
+        validators.require_name(source, 'source')
         nowait = validators.rpc_completion_callback(callback)
         return self._rpc(
             spec.Exchange.Unbind(0, destination, source, routing_key, nowait,
@@ -1118,10 +1125,13 @@ class Channel:
         :param callback: callback(pika.frame.Method) for method Queue.UnbindOk
         :returns:``None``. Method frame from the Queue.Unbind-ok response is delivered to
             ``callback`` when provided.
+        :raises TypeError: if *queue* is not a str, *exchange* is neither a str nor bytes, or
+            *callback* is not callable and not ``None``.
         :raises ValueError:
         """
         self._raise_if_not_open()
         validators.require_string(queue, 'queue')
+        validators.require_name(exchange, 'exchange')
         validators.rpc_completion_callback(callback)
         if routing_key is None:
             routing_key = queue
