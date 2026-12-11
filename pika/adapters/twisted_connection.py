@@ -533,7 +533,8 @@ class TwistedChannel:
              - method: pika.spec.Basic.GetOk
              - properties: pika.spec.BasicProperties
              - body: bytes
-            If the queue is empty, None will be returned.
+            If the queue is empty, None will be returned. It fails with `ChannelWrongStateError`
+            if the channel is not open.
         :raises pika.exceptions.DuplicateGetOkCallback:
         """
         if self._basic_get_deferred is not None:
@@ -556,9 +557,10 @@ class TwistedChannel:
 
         d = self._wrap_channel_method('basic_get')(queue=queue,
                                                    auto_ack=auto_ack)
+        # Set before the callbacks, which run at once if the call failed synchronously.
+        self._basic_get_deferred = d
         d.addCallback(create_namedtuple)
         d.addBoth(cleanup_attribute)
-        self._basic_get_deferred = d
         return d
 
     def basic_nack(self,
