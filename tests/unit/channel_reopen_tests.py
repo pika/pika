@@ -119,6 +119,18 @@ class ChannelReopenTests(unittest.TestCase):
         self.assertIs(self.connection._channels[5], self.replacement)
         self.assertTrue(self.replacement.is_opening)
 
+    def test_close_callback_gets_a_free_number_before_the_closed_one(self):
+        for number in range(1, 5):
+            self.connection.channel(number)
+        opened = []
+        self.channel.add_on_close_callback(
+            lambda ch, reason: opened.append(self.connection.channel()))
+        self.channel.add_on_close_callback(lambda ch, reason: opened.append(
+            self.connection.channel(ch.channel_number)))
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        self.assertEqual([ch.channel_number for ch in opened], [6, 5])
+        self.assertIs(self.connection._channels[5], opened[1])
+
     def test_closing_channel_counts_against_channel_max(self):
         self.connection.params.channel_max = 1
         self.channel.close()

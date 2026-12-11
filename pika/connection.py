@@ -1903,15 +1903,22 @@ class Connection(abc.ABC):
 
     def _next_channel_number(self) -> int:
         """
-        Return the lowest number within `channel_max` that is free or held by a closed channel.
+        Return the lowest free number within `channel_max`, or else the lowest held by a closed
+        channel.
 
         :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`.
         """
         self._check_free_channel()
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
-        return next(
-            num for num in range(1, limit + 1)
-            if num not in self._channels or self._channels[num].is_closed)
+        for num in range(1, min(limit, len(self._channels) + 1) + 1):
+            if num not in self._channels:
+                return num
+        # Only at the limit: the closed holder's own close callbacks may still be running.
+        for num in range(1, limit + 1):
+            if self._channels[num].is_closed:
+                return num
+        raise exceptions.NoFreeChannels(host=self.params.host,
+                                        port=self.params.port)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """
