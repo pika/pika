@@ -457,8 +457,17 @@ class UnencodableFloatError(AMQPError):
     @override
     def __repr__(self) -> str:
         return (
-            f'{self.__class__.__name__}: float value is not finite, which RabbitMQ '
-            f'cannot decode: {self.args[0]!s:.300}')
+            f'{self.__class__.__name__}: float value is non-finite or outside '
+            f'the range of its AMQP field-table type: {self.args[0]!s:.300}')
+
+
+class UnencodableIntegerError(AMQPError):
+
+    @override
+    def __repr__(self) -> str:
+        return (
+            f'{self.__class__.__name__}: integer value is outside the range of '
+            f'its AMQP field-table type: {self.args[0]!s:.300}')
 
 
 class UnencodableLongError(AMQPError):
