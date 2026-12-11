@@ -2343,9 +2343,13 @@ class Connection(abc.ABC):
             self._remove_callbacks(
                 0, [spec.Connection.Blocked, spec.Connection.Unblocked])
 
-        if not self._opened and isinstance(
+        cause = self._error.__cause__
+        # Guess from the state only when the peer ended the stream (no cause, an OSError, or a
+        # broker Close); a failure raised while handling a frame stays a StreamLostError (#1886).
+        peer_ended = cause is None or isinstance(cause, OSError)
+        if (not self._opened and peer_ended and isinstance(
                 self._error,
-            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker)):
+            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):
             # Heuristically deduce error based on connection state
             original_error = self._error
             deduced_error: Exception | None = None
