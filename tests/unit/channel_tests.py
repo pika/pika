@@ -1623,15 +1623,17 @@ class ChannelTests(unittest.TestCase):
 
     def test_unbind_and_delete_raise_type_error_for_omitted_names(self):
         self.obj._set_state(self.obj.OPEN)
-        for label, call in (
-            ('exchange_delete', lambda: self.obj.exchange_delete()),
-            ('exchange_unbind destination',
+        for label, argument, call in (
+            ('exchange_delete', 'exchange', lambda: self.obj.exchange_delete()),
+            ('exchange_unbind destination', 'destination',
              lambda: self.obj.exchange_unbind(source='src')),
-            ('exchange_unbind source',
+            ('exchange_unbind source', 'source',
              lambda: self.obj.exchange_unbind('dest')),
-            ('queue_unbind exchange', lambda: self.obj.queue_unbind('q')),
+            ('queue_unbind exchange', 'exchange',
+             lambda: self.obj.queue_unbind('q')),
         ):
-            with self.subTest(label), self.assertRaises(TypeError):
+            with self.subTest(label), self.assertRaisesRegex(
+                    TypeError, f'^{argument} must be a str or bytes'):
                 call()
 
     def test_unbind_and_delete_reject_none_while_an_rpc_is_pending(self):
@@ -1639,20 +1641,22 @@ class ChannelTests(unittest.TestCase):
         # unchecked None would raise inside frame dispatch instead of here.
         chan = self._real_channel()
         chan.queue_declare('q', callback=mock.Mock())
-        for label, call in (
-            ('exchange_delete', lambda: chan.exchange_delete(None)),
-            ('exchange_unbind destination',
+        for label, argument, call in (
+            ('exchange_delete', 'exchange', lambda: chan.exchange_delete(None)),
+            ('exchange_unbind destination', 'destination',
              lambda: chan.exchange_unbind(None, 'src')),
-            ('exchange_unbind source',
+            ('exchange_unbind source', 'source',
              lambda: chan.exchange_unbind('dest', None)),
-            ('queue_unbind exchange', lambda: chan.queue_unbind('q', None)),
+            ('queue_unbind exchange', 'exchange',
+             lambda: chan.queue_unbind('q', None)),
         ):
-            with self.subTest(label), self.assertRaises(TypeError):
+            with self.subTest(label), self.assertRaisesRegex(
+                    TypeError, f'^{argument} must be a str or bytes'):
                 call()
         self.assertEqual(len(chan._blocked), 0)
 
     def test_unbind_and_delete_accept_bytes_names(self):
-        # 1.5.1 sent bytes names, and the encoder still accepts them.
+        # 1.5.1 sent bytes names, so each must still encode.
         chan = self._real_channel()
         for label, call in (
             ('exchange_delete',
@@ -1665,8 +1669,9 @@ class ChannelTests(unittest.TestCase):
         ):
             with self.subTest(label):
                 call()
-                # Sent, so the channel now waits for its reply.
-                self.assertTrue(chan._blocking)
+                method = chan.connection._send_method.call_args[0][1]
+                self.assertIn(b'logs' if label != 'exchange_unbind' else b'src',
+                              b''.join(method.encode()))
                 chan._blocking = None
 
     def test_tx_commit_raises_channel_wrong_state(self):
