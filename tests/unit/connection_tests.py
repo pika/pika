@@ -14,6 +14,7 @@ from unittest import mock
 import pika
 from pika import channel, connection, credentials, exceptions, frame, spec
 from pika._utils import override
+from pika.adapters.utils import io_services_utils
 
 
 def dummy_callback():
@@ -571,8 +572,7 @@ class ConnectionTests(unittest.TestCase):
         self.connection.callbacks.add.assert_called_once_with(
             0, self.connection.ON_CONNECTION_ERROR, dummy_callback, False)
 
-    def test_on_data_available_propagates_overly_nested_table(self):
-        # Wrapped as the adapter does, in BaseConnection._proto_connection_lost.
+    def test_an_overly_nested_start_raises_and_is_reported_as_stream_lost(self):
         server_properties = {}
         for _ in range(33):
             server_properties = {'k': server_properties}
@@ -589,6 +589,7 @@ class ConnectionTests(unittest.TestCase):
                 self.connection.CONNECTION_PROTOCOL)
             self.connection._opened = False
 
+            # Wrapped as the adapter does, in BaseConnection._proto_connection_lost.
             stream_err = exceptions.StreamLostError(
                 f'Stream connection lost: {raised.exception!r}',
                 host=self.connection.params.host,
@@ -620,7 +621,9 @@ class ConnectionTests(unittest.TestCase):
             for cause in (struct.error('unpack requires a buffer'),
                           KeyError(0x000A00FF),
                           IndexError('index out of range'),
-                          TypeError('heartbeat callback must not return None')):
+                          TypeError('heartbeat callback must not return None'),
+                          ValueError('heartbeat must not be negative'),
+                          exceptions.ShortStringTooLong(b'v' * 256)):
                 with self.subTest(state=state, cause=type(cause).__name__):
                     conn_exc = self._stream_lost_before_open(state, cause)
                     self.assertIs(type(conn_exc), exceptions.StreamLostError)
@@ -635,11 +638,30 @@ class ConnectionTests(unittest.TestCase):
             (self.connection.CONNECTION_TUNE,
              exceptions.ProbableAccessDeniedError),
         ):
-            with self.subTest(state=state):
-                conn_exc = self._stream_lost_before_open(
-                    state, ConnectionResetError(104,
-                                                'Connection reset by peer'))
-                self.assertIs(type(conn_exc), expected)
+            for cause in (ConnectionResetError(104, 'Connection reset by peer'),
+                          io_services_utils._AsyncTransportBase.RxEndOfFile(),
+                          ssl.SSLEOFError(8, 'EOF occurred in violation'),
+                          ssl.SSLError(1, 'unexpected eof while reading')):
+                with self.subTest(state=state, cause=type(cause).__name__):
+                    conn_exc = self._stream_lost_before_open(state, cause)
+                    self.assertIs(type(conn_exc), expected)
+
+    def test_a_broker_close_before_open_is_still_reported_as_a_guess(self):
+        for state, reply_code, expected in (
+            (self.connection.CONNECTION_START, 403,
+             exceptions.ProbableAuthenticationError),
+            (self.connection.CONNECTION_TUNE, 530,
+             exceptions.ProbableAccessDeniedError),
+        ):
+            with self.subTest(state=state), mock.patch.object(
+                    self.connection.callbacks, 'process') as process_mock:
+                self.connection._adapter_disconnect_stream = mock.Mock()
+                self.connection._set_connection_state(state)
+                self.connection._opened = False
+                self.connection._on_stream_terminated(
+                    exceptions.ConnectionClosedByBroker(reply_code, 'refused'))
+                self.assertIs(type(process_mock.call_args_list[0][0][4]),
+                              expected)
 
     def test_channel(self):
         """Test the channel method."""

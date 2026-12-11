@@ -2334,10 +2334,10 @@ class Connection(abc.ABC):
                 0, [spec.Connection.Blocked, spec.Connection.Unblocked])
 
         cause = self._error.__cause__
-        # Only a stream the socket ended says anything about the handshake; a frame pika failed to
-        # decode or handle is reported as itself (#1886).
-        ended_by_socket = cause is None or isinstance(cause, OSError)
-        if (not self._opened and ended_by_socket and isinstance(
+        # Guess from the state only when the peer ended the stream (no cause, an OSError, or a
+        # broker Close); a failure raised while handling a frame stays a StreamLostError (#1886).
+        peer_ended = cause is None or isinstance(cause, OSError)
+        if (not self._opened and peer_ended and isinstance(
                 self._error,
             (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):
             # Heuristically deduce error based on connection state
