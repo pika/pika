@@ -428,8 +428,8 @@ class ExceptionTests(unittest.TestCase):
 
     def test_unencodable_value_text_is_bounded(self):
         for error in (
-                exceptions.UnencodableDecimalError(decimal.Decimal('1' *
-                                                                   100000)),
+                exceptions.UnencodableDecimalError(
+                    decimal.Decimal((0, (1,) * 100000, 0))),
                 exceptions.ShortStringTooLong(b'x' * 100000),
         ):
             with self.subTest(type(error).__name__):
