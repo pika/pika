@@ -62,6 +62,9 @@ extend-exclude = [
     "utils/codegen.py",   # code generation helper script
 ]
 
+# The harness and its tests run only on the `bench` environment's Python.
+per-file-target-version = { "benchmarks/**" = "py314", "tests/unit/benchmarks_test.py" = "py314" }
+
 [tool.ruff.format]
 quote-style = "single"
 
@@ -144,6 +147,12 @@ dependencies = [
     "mdformat-frontmatter; python_version >= '3.10'",
     "mdformat-gfm; python_version >= '3.10'",
     "mdformat-mkdocs; python_version >= '3.10'",
+    # tests/unit/benchmarks_test.py, on the Python the `bench` environment pins; skipped elsewhere.
+    "pandas; python_version >= '3.14'",
+    "rich; python_version >= '3.14'",
+    "scipy; python_version >= '3.14'",
+    "tabulate; python_version >= '3.14'",
+    "tenacity; python_version >= '3.14'",
     "ruff",
     # tests/typing/ uses assert_type, which typing has only from 3.11 and the
     # matrix floor is 3.7. Declared rather than relied on through mypy, which
@@ -153,24 +162,24 @@ dependencies = [
 ]
 
 [tool.hatch.envs.default.scripts]
-fmt = "yapf --in-place --style google --recursive --exclude 'pika/spec.py' pika/ tests/ examples/ utils/ .ci/"
-fmt-check = "yapf --diff --style google --recursive --exclude 'pika/spec.py' pika/ tests/ examples/ utils/ .ci/"
-lint = "ruff check pika/ tests/ examples/ utils/ .ci/ --fix"
-lint-check = "ruff check pika/ tests/ examples/ utils/ .ci/"
+fmt = "yapf --in-place --style google --recursive --exclude 'pika/spec.py' pika/ tests/ examples/ utils/ .ci/ benchmarks/"
+fmt-check = "yapf --diff --style google --recursive --exclude 'pika/spec.py' pika/ tests/ examples/ utils/ .ci/ benchmarks/"
+lint = "ruff check pika/ tests/ examples/ utils/ .ci/ benchmarks/ --fix"
+lint-check = "ruff check pika/ tests/ examples/ utils/ .ci/ benchmarks/"
 # docformatter matches --exclude as a substring of each file and directory name it walks, so
 # `pika/spec.py` excludes nothing and `spec.py` alone would skip utils/regen_spec.py (#1789). The
 # `- ` keeps a rewrite under pika/, which exits 3, from skipping the second command.
 docfmt = [
     "- docformatter --in-place --recursive pika/ --exclude spec.py",
-    "docformatter --in-place --recursive tests/ examples/ utils/ .ci/",
+    "docformatter --in-place --recursive tests/ examples/ utils/ .ci/ benchmarks/",
 ]
 docfmt-check = [
     "docformatter --check --diff --recursive pika/ --exclude spec.py",
-    "docformatter --check --diff --recursive tests/ examples/ utils/ .ci/",
+    "docformatter --check --diff --recursive tests/ examples/ utils/ .ci/ benchmarks/",
 ]
 # AGENTS.md is hard-wrapped by decision and HISTORY.md keeps its 1.0.0 and older entries as written.
-mdfmt = "mdformat .github/ .ci/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
-mdfmt-check = "mdformat --check .github/ .ci/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
+mdfmt = "mdformat .github/ .ci/ benchmarks/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
+mdfmt-check = "mdformat --check .github/ .ci/ benchmarks/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
 typecheck = "python -m mypy pika/ tests/typing/ .ci/"
 spec-regen = "python utils/regen_spec.py"
 spec-check = "python utils/regen_spec.py --check"
@@ -196,6 +205,31 @@ dependencies = [
 [tool.hatch.envs.examples.scripts]
 run = "python examples/{args}"
 check = "python .ci/run_examples.py {args}"
+
+[tool.hatch.envs.bench]
+# The harness is a tool, not part of pika, so it uses the newest Python rather than pika's floor.
+python = "3.14"
+# Workers import pika from the tree under test, so an installed copy must not shadow it.
+skip-install = true
+dependencies = [
+    "aio-pika",
+    "amqp",
+    "pandas",
+    "rich",
+    "scipy",
+    "tabulate",
+    "tenacity",
+    # `bench:typecheck`; mypy.ini skips amqp, which ships no type information.
+    "mypy>=1.20",
+    "pandas-stubs",
+    "scipy-stubs",
+]
+
+[tool.hatch.envs.bench.scripts]
+run = "python -m benchmarks run {args}"
+report = "python -m benchmarks report {args}"
+list = "python -m benchmarks list"
+typecheck = "python -m mypy --python-version 3.14 benchmarks/"
 
 [tool.hatch.envs.docs]
 dependencies = [

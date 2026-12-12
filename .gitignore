@@ -23,3 +23,5 @@ env/
 typings/
 site/
 rabbitmq/
+# python -m benchmarks run
+benchmark-results/

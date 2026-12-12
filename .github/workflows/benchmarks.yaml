@@ -1,0 +1,106 @@
+name: benchmarks
+
+# Measures and reports; nothing gates on it. See benchmarks/README.md.
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: 'Tree to compare against (default: the latest release)'
+        required: false
+      soak-seconds:
+        description: 'How long the soak runs'
+        required: false
+        default: '600'
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  benchmarks:
+    name: benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      discussions: write
+    env:
+      CANDIDATE: ${{ github.ref_name }}
+      # Rich colours the log and sizes its tables to this instead of 80 columns.
+      FORCE_COLOR: '1'
+      COLUMNS: '200'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The baseline is a tag, extracted with git archive.
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Install and start RabbitMQ
+        run: ./.ci/linux/gha-setup.sh
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install hatch
+          hatch env create bench
+      - name: Pick the baseline
+        id: baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED: ${{ inputs.baseline }}
+        run: echo "ref=${REQUESTED:-$(gh release view --json tagName --jq .tagName)}" >> "$GITHUB_OUTPUT"
+      - name: Compare with the baseline
+        env:
+          BASELINE: ${{ steps.baseline.outputs.ref }}
+        run: >-
+          hatch run bench:run --baseline "$BASELINE" --candidate "$CANDIDATE"
+          --client pika --client pika-blocking --output results/1-baseline
+      - name: Compare clients
+        if: ${{ !cancelled() }}
+        run: >-
+          hatch run bench:run --candidate "$CANDIDATE"
+          --client pika --client pika-blocking --client aio-pika --client py-amqp
+          --output results/2-clients
+      - name: Soak
+        if: ${{ !cancelled() }}
+        env:
+          SOAK_SECONDS: ${{ inputs.soak-seconds || '600' }}
+        run: >-
+          hatch run bench:run --candidate "$CANDIDATE" --workload soak
+          --soak-seconds "$SOAK_SECONDS" --rounds 1 --output results/3-soak
+      - name: Summarize
+        if: ${{ !cancelled() }}
+        run: |
+          docker exec rabbitmq rabbitmqctl version | sed 's/^/RabbitMQ /' > summary.md
+          hatch run bench:report --markdown results/*/ >> summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-results
+          path: |
+            results/
+            summary.md
+      - name: Comment on the benchmarks discussion
+        if: ${{ !cancelled() && vars.BENCHMARK_DISCUSSION != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISCUSSION: ${{ vars.BENCHMARK_DISCUSSION }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          id=$(gh api graphql \
+            -f query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { id } } }' \
+            -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F number="$DISCUSSION" \
+            --jq .data.repository.discussion.id)
+          { echo "[$CANDIDATE, run $GITHUB_RUN_ID]($RUN_URL)"; echo; cat summary.md; } > comment.md
+          gh api graphql \
+            -f query='mutation($id: ID!, $body: String!) { addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { url } } }' \
+            -f id="$id" -F body=@comment.md --jq .data.addDiscussionComment.comment.url

@@ -23,7 +23,7 @@ tests/typing/           # type-checker fixtures (checked by hatch run typecheck)
 utils/codegen.py        # code generator for pika/spec.py
 utils/regen_spec.py     # regenerate/verify pika/spec.py (hatch run spec-regen)
 utils/measure_close_loss.py  # reproduces the close-loss figures in the docs
-utils/benchmark_prefilled_drain.py  # compares two pika sources draining a prefilled queue
+benchmarks/             # end-to-end benchmarks against a live broker (hatch run bench:run)
 .ci/                    # release and docs helpers, plus the CI broker configs
 .ci/release.py          # the release CLI: one operation per step (see RELEASE.md)
 .ci/docs_site.py        # docs-site deploy helper (alias policy, verification)
@@ -171,6 +171,7 @@ directing the session.
 Read the relevant page before changing that area.
 
 - `docs/internal/release.md` - how a release is driven and verified, the designs that were tried and rejected, why `RELEASE.md` states only the procedure, and the two known gaps.
+- `docs/internal/benchmarks.md` - how the end-to-end benchmarks isolate and interleave the trees they compare, what each workload times and checks, the soak, and why microbenchmarks, pyperf and pytest-benchmark were not used.
 - `docs/internal/docs-site.md` - runbooks for the published site that are not part of cutting a release: standing it up, the ReadTheDocs redirects, rebuilding `gh-pages`, and pruning pre-release versions.
 - `docs/internal/thread-safe-connection.md` - how `pika.Connection` dispatches callbacks, the back-pressure that bounds it and its publishers, the broker measurements behind the publisher-confirm contract, and what a close guarantees: the cancel-drain-close order, why every wait is bounded by liveness rather than a clock, and where this diverges from the Java client.
 
@@ -191,9 +192,12 @@ Read the relevant page before changing that area.
   `pyproject.toml`. Verify with `hatch run lint-check` rather than `lint`, so
   you read the same result CI will.
 - Type checking: [mypy](https://mypy-lang.org/), configured in `mypy.ini`.
-  `hatch run typecheck` covers `pika/`, `tests/typing/` and `.ci/`. The
+  `hatch run typecheck` covers `pika/`, `tests/typing/` and `.ci/`;
+  `hatch run bench:typecheck` covers `benchmarks/`, on Python 3.14. The
   `tests/typing/` fixtures exist because `mypy.ini` sets `packages = pika`, so a
   run without them never observes code that consumes pika from the outside.
+- `benchmarks/` is a tool, not part of pika: it runs on Python 3.14 only (the
+  `bench` environment), and ruff targets 3.14 there.
 - **The style gates run on Python 3.10 in CI; your hatch environment is newer.**
   A gate that passes locally can fail there on a version-sensitive construct.
   Avoid backslash continuations, which `docformatter` rewrites differently
@@ -293,6 +297,9 @@ Read the file for detail.
   to move an alias backwards, and reads `gh-pages` back because `mike` skips its
   push when a deploy produces no change and still exits 0. Logic in
   `.ci/docs_site.py`; see `RELEASE.md`.
+- `benchmarks.yaml` - weekly and manual; runs `benchmarks/` against a broker in
+  the job and reports to the run summary, an artifact, and the discussion named
+  by the `BENCHMARK_DISCUSSION` variable. Never a required check.
 - `codeql-analysis.yml` - security analysis, including a weekly schedule.
 - `release.yaml` - a release is triggered by pushing a tag (`X.Y.Z`, with an
   optional canonical `a`/`b`/`rc` segment). It never writes to `main` and
@@ -311,6 +318,7 @@ hatch run unit      # unit tests only, no broker needed
 hatch run test      # everything; needs RabbitMQ on localhost
 hatch run rabbitmq  # start a broker in Docker
 hatch run examples:check  # every example; broker in examples/README.md
+hatch run bench:run       # end-to-end benchmarks; see benchmarks/README.md
 ```
 
 Tests run in parallel via `pytest-xdist` (`-n auto --dist=loadscope`).
