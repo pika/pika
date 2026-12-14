@@ -426,6 +426,17 @@ class ExceptionTests(unittest.TestCase):
             str(exceptions.ShortStringTooLong('x' * 301)).endswith('x' * 300 +
                                                                    '...'))
 
+    def test_encode_error_text_survives_a_value_too_large_to_print(self):
+
+        class Unprintable:
+
+            def __str__(self):
+                raise ValueError('Exceeds the limit (4300 digits)')
+
+        error = exceptions.UnencodableDecimalError(Unprintable())
+        self.assertTrue(str(error).endswith('a Unprintable too large to print'))
+        self.assertEqual(repr(error), f'UnencodableDecimalError: {error}')
+
     def test_unencodable_value_text_is_bounded(self):
         for error in (
                 exceptions.UnencodableDecimalError(

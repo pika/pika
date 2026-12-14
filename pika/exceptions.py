@@ -448,14 +448,19 @@ def _bounded_value(value: Any) -> str:
     """
     Return `str(value)`, cut after 300 characters with an ellipsis.
 
-    An int is never cut: one of 300 digits or more is given as its size in bits.
+    An int is never cut: one of more than 300 digits is given as its size in bits, and a value
+    too large to print at all by its type.
     """
     if isinstance(value, int):
         # str() of an int past 4300 digits raises (#1910).
         if abs(value) >= _BOUNDED_INT:
             return f'an int of {value.bit_length()} bits'
         return str(value)
-    text = str(value)
+    try:
+        text = str(value)
+    except ValueError:
+        # Under _pydecimal, str() of a Decimal with a huge exponent hits the same limit.
+        return f'a {type(value).__name__} too large to print'
     return text if len(text) <= 300 else f'{text[:300]}...'
 
 
