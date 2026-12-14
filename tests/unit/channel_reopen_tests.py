@@ -73,6 +73,98 @@ class ChannelReopenTests(unittest.TestCase):
         callback.assert_called_once()
         stale.assert_not_called()
 
+    def _open_new_number_on_close(self, number):
+        self.connection.params.channel_max = 1
+        self.opened = []
+        self.channel.add_on_close_callback(
+            lambda ch, reason: self.opened.append(
+                self.connection.channel(number).channel_number))
+
+    def test_client_close_callback_opens_a_new_number_at_channel_max(self):
+        for number, expected in ((6, 6), (None, 1)):
+            with self.subTest(number=number):
+                self.setUp()
+                self._open_new_number_on_close(number)
+                self.channel.close()
+                self.receive(spec.Channel.CloseOk())
+                self.assertEqual(self.opened, [expected])
+                self.assertEqual(list(self.connection._channels), [expected])
+
+    def test_broker_close_callback_opens_a_new_number_at_channel_max(self):
+        for number, expected in ((6, 6), (None, 1)):
+            with self.subTest(number=number):
+                self.setUp()
+                self._open_new_number_on_close(number)
+                self.receive(spec.Channel.Close(404, 'missing queue'))
+                self.assertEqual(self.opened, [expected])
+                self.assertEqual(list(self.connection._channels), [expected])
+                # The broker frees channel 5 only on reading this CloseOk, so it must precede the Open.
+                sent = [
+                    frame.decode_frame(call[0][0])[1] for call in
+                    self.connection._adapter_emit_data.call_args_list
+                ]
+                self.assertEqual(
+                    [(f.channel_number, f.method.NAME) for f in sent[-2:]],
+                    [(5, 'Channel.CloseOk'), (expected, 'Channel.Open')])
+
+    def test_close_callback_at_channel_max_leaves_the_number_to_reuse(self):
+        self.connection.params.channel_max = 5
+        for number in range(1, 5):
+            self.connection.channel(number)
+        results = []
+
+        def open_automatic(ch, reason):
+            try:
+                self.connection.channel()
+            except exceptions.NoFreeChannels:
+                results.append('NoFreeChannels')
+
+        self.channel.add_on_close_callback(open_automatic)
+        self.channel.add_on_close_callback(lambda ch, reason: results.append(
+            self.connection.channel(ch.channel_number)))
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        self.assertEqual(results[0], 'NoFreeChannels')
+        self.assertIs(self.connection._channels[5], results[1])
+        self.assertTrue(results[1].is_opening)
+
+    def test_close_callback_automatic_number_skips_the_closed_one(self):
+        for number in range(1, 5):
+            self.connection.channel(number)
+        opened = []
+        self.channel.add_on_close_callback(
+            lambda ch, reason: opened.append(self.connection.channel()))
+        self.channel.add_on_close_callback(lambda ch, reason: opened.append(
+            self.connection.channel(ch.channel_number)))
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        self.assertEqual([ch.channel_number for ch in opened], [6, 5])
+        self.assertIs(self.connection._channels[5], opened[1])
+
+    def test_closing_channel_counts_against_channel_max(self):
+        self.connection.params.channel_max = 1
+        self.channel.close()
+        for number in (None, 6):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.NoFreeChannels):
+                self.connection.channel(number)
+        self.assertEqual(list(self.connection._channels), [5])
+
+    def test_close_callback_cannot_open_two_channels_at_channel_max(self):
+        self.connection.params.channel_max = 1
+        results = []
+
+        def reopen_twice(ch, reason):
+            for number in (6, 5):
+                try:
+                    results.append(
+                        self.connection.channel(number).channel_number)
+                except exceptions.NoFreeChannels:
+                    results.append('NoFreeChannels')
+
+        self.channel.add_on_close_callback(reopen_twice)
+        self.channel.close()
+        self.receive(spec.Channel.CloseOk())
+        self.assertEqual(results, [6, 'NoFreeChannels'])
+
     def test_callback_exception_after_reopen_preserves_replacement(self):
         error = RuntimeError('close observer failed')
 

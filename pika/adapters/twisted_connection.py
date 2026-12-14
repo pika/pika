@@ -533,7 +533,8 @@ class TwistedChannel:
              - method: pika.spec.Basic.GetOk
              - properties: pika.spec.BasicProperties
              - body: bytes
-            If the queue is empty, None will be returned.
+            If the queue is empty, None will be returned. It fails with `ChannelWrongStateError`
+            if the channel is not open.
         :raises pika.exceptions.DuplicateGetOkCallback:
         """
         if self._basic_get_deferred is not None:
@@ -556,9 +557,10 @@ class TwistedChannel:
 
         d = self._wrap_channel_method('basic_get')(queue=queue,
                                                    auto_ack=auto_ack)
+        # Set before the callbacks, which run at once if the call failed synchronously.
+        self._basic_get_deferred = d
         d.addCallback(create_namedtuple)
         d.addBoth(cleanup_attribute)
-        self._basic_get_deferred = d
         return d
 
     def basic_nack(self,
@@ -1269,8 +1271,8 @@ class TwistedProtocolConnection(protocol.Protocol):
         """
         Create a new channel with the next available channel number or pass in a channel number to
         use. Must be non-zero if you would like to specify but it is recommended that you let Pika
-        manage the channel numbers. An invalid *channel_number* raises from this call rather than
-        failing the returned Deferred.
+        manage the channel numbers. An invalid *channel_number*, or a channel beyond the negotiated
+        `channel_max` count, raises from this call rather than failing the returned Deferred.
 
         A closed channel's number may be reused from `TwistedChannel.on_closed` or an errback of a
         pending call failed by the channel's close, while the connection remains open.
@@ -1281,6 +1283,9 @@ class TwistedProtocolConnection(protocol.Protocol):
             `bool`.
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
+            without *channel_number*, the only free number within it belongs to a closed channel
+            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
         """
         d: defer.Deferred[Any] = defer.Deferred()
         self._impl.channel(channel_number, d.callback)
