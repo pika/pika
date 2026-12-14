@@ -6,6 +6,17 @@ on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - pika/adapters/select_connection.py
+      - .ci/macos/**
+      - .github/workflows/macos.yaml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -15,6 +26,7 @@ jobs:
   test-macos:
     name: build/test on macos-latest py${{ matrix.python-version }} tls=${{ matrix.test-tls }}
     runs-on: macos-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

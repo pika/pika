@@ -13,6 +13,7 @@ jobs:
     name: mypy type check ${{ matrix.os }} platform=${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         # `KQueuePoller` sits behind a `sys.platform` guard, so only a darwin pass checks it.

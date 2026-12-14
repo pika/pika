@@ -25,7 +25,7 @@ All but `smoke_test.py` have unit tests in `tests/unit/`, which is the deal for 
 - `test-modern` - Python 3.10-3.15, ubuntu-latest + windows-latest
 - `test-legacy` - Python 3.7-3.9, ubuntu-22.04 + windows-latest
 
-macOS runs in its own workflow, `.github/workflows/macos.yaml`, weekly and on `workflow_dispatch`: only the latest supported CPython on macos-latest, both TLS modes. It is the only real run of the BSD-only KQueuePoller path. It uploads no coverage, so the KQueuePoller lines show as uncovered on Codecov. The type check of that path is the `--platform darwin` leg of `mypy.yaml`, on Linux.
+macOS runs in its own workflow, `.github/workflows/macos.yaml`, weekly, on `workflow_dispatch`, and on pull requests that touch `select_connection.py` or the macOS setup: only the latest supported CPython on macos-latest, both TLS modes. It is the only real run of the BSD-only KQueuePoller path. It uploads no coverage, so the KQueuePoller lines show as uncovered on Codecov and fail its patch check on a pull request that changes them. The type check of that path is the `--platform darwin` leg of `mypy.yaml`, on Linux.
 
 Job names look like `build/test on ubuntu-latest py3.12 tls=true`.
 
