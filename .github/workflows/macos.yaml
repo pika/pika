@@ -1,29 +1,11 @@
 name: macos
 
 # The only real run of the BSD-only `KQueuePoller`. macOS runners are often
-# cancelled before one picks the job up, so this skips changes that cannot affect it.
+# cancelled before one picks the job up, so this runs weekly, not per change.
 on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - pika/_utils.py
-      - pika/tcp_socket_opts.py
-      - pika/adapters/select_connection.py
-      - pika/adapters/utils/selector_ioloop_adapter.py
-      - tests/base/async_test_base.py
-      - tests/unit/select_connection_ioloop_tests.py
-      - tests/certs/**
-      - .ci/macos/**
-      - .ci/rabbitmq.conf.in
-      - .github/workflows/macos.yaml
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
