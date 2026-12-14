@@ -273,9 +273,9 @@ Read the file for detail.
 - `_test.yaml` - the matrix itself, Linux and Windows crossed with each Python
   version and TLS on and off; `workflow_call` only.
 - `macos.yaml` - macOS on the latest CPython, TLS on and off, weekly, on
-  `workflow_dispatch`, and on pull requests that touch `select_connection.py`
-  or the macOS setup. It is the only real run of `KQueuePoller`. macOS runners
-  are often cancelled before starting, so it is not in `tests-passed`.
+  `workflow_dispatch`, and on pull requests that touch a path in its
+  `pull_request` filter. It is the only real run of `KQueuePoller`. macOS
+  runners are often cancelled before starting, so it is not in `tests-passed`.
 - `yapf.yaml`, `lint.yaml`, `mypy.yaml` - the style and type gates, pinned to
   Python 3.10. `mypy.yaml` runs on Linux and Windows, plus a Linux leg with
   `--platform darwin`, the only pass that checks `KQueuePoller`. It needs
