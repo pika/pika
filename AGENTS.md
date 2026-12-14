@@ -276,9 +276,9 @@ Read the file for detail.
   gates a merge. Why and how to dispatch it: `.ci/README.md`.
 - `yapf.yaml`, `lint.yaml`, `mypy.yaml` - the style and type gates, pinned to
   Python 3.10. `mypy.yaml` runs on Linux and Windows, plus a Linux leg with
-  `--platform darwin`. It needs
-  `tornado` and `twisted` installed so mypy can resolve the optional-dependency
-  types; pruning them from the env breaks `typecheck`.
+  `--platform darwin`. It needs `tornado` and `twisted` installed so mypy can
+  resolve the optional-dependency types; pruning them from the env breaks
+  `typecheck`.
 - `examples`, a job in `main.yaml` - runs every example against the Linux
   broker with `PIKA_CI_EXAMPLES=true`. It is in the `tests-passed` needs list.
 - `codegen.yaml` - `spec-check`, not path-filtered, for two reasons: a skipped
