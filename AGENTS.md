@@ -271,12 +271,15 @@ Read the file for detail.
   the modern and legacy matrices, builds the docs, gates on
   `tests-passed`, and publishes the `dev` docs.
 - `_test.yaml` - the matrix itself, Linux and Windows crossed with each Python
-  version and TLS on and off; `workflow_call` only. macOS runs as a separate
-  non-blocking job in `main.yaml`.
+  version and TLS on and off; `workflow_call` only.
+- `macos.yaml` - macOS on the latest CPython, TLS on and off, weekly and on
+  `workflow_dispatch`. It is the only real run of `KQueuePoller`. macOS
+  runners are often cancelled before starting, so it is not a per-change check.
 - `yapf.yaml`, `lint.yaml`, `mypy.yaml` - the style and type gates, pinned to
-  Python 3.10. `mypy.yaml` runs a three-OS matrix and needs `tornado` and
-  `twisted` installed so mypy can resolve the optional-dependency types; pruning
-  them from the env breaks `typecheck`.
+  Python 3.10. `mypy.yaml` runs on Linux and Windows, plus a Linux leg with
+  `--platform darwin`, the only pass that checks `KQueuePoller`. It needs
+  `tornado` and `twisted` installed so mypy can resolve the optional-dependency
+  types; pruning them from the env breaks `typecheck`.
 - `examples`, a job in `main.yaml` - runs every example against the Linux
   broker with `PIKA_CI_EXAMPLES=true`. It is in the `tests-passed` needs list.
 - `codegen.yaml` - `spec-check`, not path-filtered, for two reasons: a skipped

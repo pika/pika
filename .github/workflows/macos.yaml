@@ -1,0 +1,38 @@
+name: macos
+
+# The only real run of the BSD-only `KQueuePoller`. macOS runners are often
+# cancelled before one picks the job up, so this runs weekly, not per change.
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Bump the Python version when a newer stable release joins `test-modern`.
+  test-macos:
+    name: build/test on macos-latest py${{ matrix.python-version }} tls=${{ matrix.test-tls }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.14']
+        test-tls: [true, false]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install and start RabbitMQ
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.ci/macos/gha-setup.sh
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install hatch
+      - name: Test with pytest
+        run: hatch run test -v ${{ matrix.test-tls && '--use-tls' || '' }}
