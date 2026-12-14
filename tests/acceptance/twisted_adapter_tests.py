@@ -21,6 +21,7 @@ from pika.adapters.twisted_connection import (
 from pika.exceptions import (
     AMQPConnectionError,
     ChannelClosedByBroker,
+    ChannelWrongStateError,
     ConnectionClosedByBroker,
     ConnectionClosedByClient,
     ConsumerCancelled,
@@ -509,6 +510,18 @@ class TwistedChannelTestCase(TestCase):
         self.channel.basic_get(queue='testqueue')
         self.assertRaises(DuplicateGetOkCallback, self.channel.basic_get,
                           'testqueue')
+
+    def test_basic_get_after_a_synchronous_failure(self):
+        self.pika_channel.basic_get.side_effect = ChannelWrongStateError(
+            'closing')
+        d = self.channel.basic_get(queue='testqueue')
+        self.assertIsNone(self.channel._basic_get_deferred)
+        trapped = []
+        d.addErrback(lambda f: trapped.append(f.trap(ChannelWrongStateError)))
+        self.assertEqual(trapped, [ChannelWrongStateError])
+        self.pika_channel.basic_get.side_effect = None
+        self.channel.basic_get(queue='testqueue')
+        self.assertEqual(self.pika_channel.basic_get.call_count, 2)
 
     @pytest.mark.timeout(5)
     def test_basic_get_empty(self):
