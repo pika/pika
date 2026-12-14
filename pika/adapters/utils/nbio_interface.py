@@ -344,7 +344,8 @@ class AbstractStreamProtocol(abc.ABC):
             `BaseException`) indicates connection failure. None indicates that
             connection was closed on this side, such as when it's aborted or
             when `AbstractStreamProtocol.eof_received()` returns a result that
-            doesn't evaluate to True.
+            doesn't evaluate to True. Report a network failure as an `OSError`: pika
+            treats any other exception as a failure it raised itself.
         :raises Exception: Exception-based exception on error
         """
 
