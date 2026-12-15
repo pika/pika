@@ -1,29 +1,23 @@
-[GitHub Milestone](https://github.com/pika/pika/milestone/28?closed=1)
+[GitHub Milestone](https://github.com/pika/pika/milestone/30?closed=1)
 
-## Upgrading to 1.5.1
+## Upgrading to 1.5.2
 
-Five changes are worth reading before you upgrade.
+Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.
 
-### `pika.Connection` publishers now wait for the socket
+### A failure pika raises while connecting is reported as `StreamLostError`
 
-In 1.5.0, `basic_publish` on a `pika.Connection` channel queued without limit, so a publisher could run arbitrarily far ahead of the socket, and a `close()` whose timeout expired silently dropped the publishes still queued. In 1.5.1, `basic_publish` waits while 256 KiB of accepted publishes have not yet reached the transport, or while the transport is not taking more, as the RabbitMQ Java and .NET clients make a publisher wait, so a `close()` has much less left to send (#1859).
+Before the connection opened, every lost stream was reported as `IncompatibleProtocolError`, `ProbableAuthenticationError` or `ProbableAccessDeniedError`, depending on the handshake step. Those are now raised only when the broker ended the stream or sent `Connection.Close`. A failure pika raises itself while handling a handshake frame, such as a malformed `Connection.Start` or a heartbeat callback that returns `None`, is now a `StreamLostError` with that failure as its `__cause__`. Code that caught the probable errors for those cases should catch `AMQPConnectionError`, which covers both (#1893).
 
-A publisher that outruns the network or the broker now blocks in `basic_publish` rather than growing the backlog. The wait has no time limit: during a broker resource alarm it lasts until the alarm clears, unless `blocked_connection_timeout` is set. Publishing from a consumer or confirm callback still works: such a publish is let through while its own connection's IOLoop is waiting for room in a work queue, so a consumer whose prefetch is larger than `work_queue_maxsize`, or unlimited, can still grow the backlog during an alarm. A publish from the IOLoop thread of any `pika.Connection`, such as an `add_callback_threadsafe` callback, is never held. While `close()` is in progress, `basic_publish` can raise `ConnectionWrongStateError`; the `Connection.close` documentation says when. After the close, it raises the connection's close reason, as other methods do. Publishes a close still drops are logged in a WARNING.
+### `basic_get` raises on a channel that is not open
 
-### A frame larger than the negotiated `frame_max` closes the connection
+`Channel.basic_get` now raises `ChannelWrongStateError` on a channel that is closed, closing or still opening, as the other channel operations do. It used to send `Basic.Get` anyway: RabbitMQ then closed the whole connection or, if a replacement channel already held that number, ran the get on the replacement, so the callback never ran. Call it from `on_open_callback` or later (#1919).
 
-In 1.5.0, pika accepted an inbound frame up to `max_inbound_message_body_size` (64 MiB by default) whatever `frame_max` the connection negotiated. In 1.5.1, a method, body or heartbeat frame larger than the negotiated `frame_max`, or larger than `FRAME_MIN_SIZE` (8 KiB) before `Connection.Tune` arrives, closes the connection with `FrameTooLargeError`; the RabbitMQ Java and Go clients also follow the negotiated `frame_max`. A content header frame, which carries a message's properties, keeps the 1.5.0 limit, because RabbitMQ sends one as large as the properties whatever its `frame_max`.
+### An explicit channel number past `channel_max` raises `NoFreeChannels`
 
-### Received headers may nest at most 32 levels deep
+`connection.channel(channel_number=n)` now checks the negotiated `channel_max` as automatic numbering does, and raises `NoFreeChannels` when the limit is reached, leaving the connection open. RabbitMQ used to close the connection with 530 (#1894).
 
-In 1.5.0, pika decoded received field tables and arrays to any depth: message headers nested a few hundred levels deep raised `RecursionError` and closed the connection, and anything shallower was delivered. In 1.5.1, a table or array nested more than 32 levels deep is refused, the limit the RabbitMQ Java client uses. A delivery to an active consumer whose headers exceed it is logged and, unless its consumer uses `auto_ack`, rejected without requeueing, so it goes to the queue's dead-letter exchange if one is configured and is dropped otherwise; with `auto_ack`, it is lost. The connection stays open. A `basic_get` reply or returned message nested that deeply closes the connection, as a malformed frame does.
+### Field tables nested more than 32 levels deep are refused when sent
 
-### Connection parameters that carry TLS options can be deep-copied
-
-`copy.deepcopy` of a parameters object holding `SSLOptions`, including `URLParameters('amqps://...')`, raised `TypeError: cannot pickle 'SSLContext' object`, because `ssl.SSLContext` cannot be copied. Now `copy.deepcopy` of an `SSLOptions` returns the same instance, so parameters with TLS options copy cleanly and the copy shares the original's `SSLOptions` (#1845).
-
-### A closed channel's number can be reused from its close callback
-
-On an asynchronous connection, `connection.channel(channel_number=n)` called from channel `n`'s on-close callback, including `TwistedChannel.on_closed` and an errback of a pending call the close failed, raised `ValueError` in 1.5.0, so the reopen had to be scheduled for later. It now opens the new channel while the connection remains open. The number of a channel that is still opening, open or closing still raises `ValueError` (#1841).
+`basic_publish` raises `ValueError` for headers nested deeper than pika accepts when receiving, before anything is written. Assigning such a table, or one with an unsupported value, to the connection parameters' `client_properties` now raises on assignment instead of losing the stream during the handshake (#1892).
 
 The same notes are in the changelog, which also carries the full version history: https://pika.github.io/pika/latest/changelog/
