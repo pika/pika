@@ -1979,6 +1979,67 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-to-152" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 1.5.2
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading to 1.5.2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-failure-pika-raises-while-connecting-is-reported-as-streamlosterror" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A failure pika raises while connecting is reported as StreamLostError
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#basic_get-raises-on-a-channel-that-is-not-open" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        basic_get raises on a channel that is not open
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#an-explicit-channel-number-past-channel_max-raises-nofreechannels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An explicit channel number past channel_max raises NoFreeChannels
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#field-tables-nested-more-than-32-levels-deep-are-refused-when-sent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Field tables nested more than 32 levels deep are refused when sent
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-151" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2196,6 +2257,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#152-2026-12-15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5.2 (2026-12-15)
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2655,6 +2727,67 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-to-152" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 1.5.2
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Upgrading to 1.5.2">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-failure-pika-raises-while-connecting-is-reported-as-streamlosterror" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A failure pika raises while connecting is reported as StreamLostError
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#basic_get-raises-on-a-channel-that-is-not-open" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        basic_get raises on a channel that is not open
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#an-explicit-channel-number-past-channel_max-raises-nofreechannels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An explicit channel number past channel_max raises NoFreeChannels
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#field-tables-nested-more-than-32-levels-deep-are-refused-when-sent" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Field tables nested more than 32 levels deep are refused when sent
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-151" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2872,6 +3005,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#152-2026-12-15" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        1.5.2 (2026-12-15)
+      
+    </span>
+  </a>
   
 </li>
       
@@ -3330,6 +3474,16 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <p>Notes for each release are also published on the <a href="https://github.com/pika/pika/releases">GitHub releases page</a>, generated from the pull requests and issues the release contains.</p>
+<h2 id="upgrading-to-152">Upgrading to 1.5.2<a class="headerlink" href="#upgrading-to-152" title="Permanent link">&para;</a></h2>
+<p>Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.</p>
+<h3 id="a-failure-pika-raises-while-connecting-is-reported-as-streamlosterror">A failure pika raises while connecting is reported as <code>StreamLostError</code><a class="headerlink" href="#a-failure-pika-raises-while-connecting-is-reported-as-streamlosterror" title="Permanent link">&para;</a></h3>
+<p>Before the connection opened, every lost stream was reported as <code>IncompatibleProtocolError</code>, <code>ProbableAuthenticationError</code> or <code>ProbableAccessDeniedError</code>, depending on the handshake step. Those are now raised only when the broker ended the stream or sent <code>Connection.Close</code>. A failure pika raises itself while handling a handshake frame, such as a malformed <code>Connection.Start</code> or a heartbeat callback that returns <code>None</code>, is now a <code>StreamLostError</code> with that failure as its <code>__cause__</code>. Code that caught the probable errors for those cases should catch <code>AMQPConnectionError</code>, which covers both (#1893).</p>
+<h3 id="basic_get-raises-on-a-channel-that-is-not-open"><code>basic_get</code> raises on a channel that is not open<a class="headerlink" href="#basic_get-raises-on-a-channel-that-is-not-open" title="Permanent link">&para;</a></h3>
+<p><code>Channel.basic_get</code> now raises <code>ChannelWrongStateError</code> on a channel that is closed, closing or still opening, as the other channel operations do. It used to send <code>Basic.Get</code> anyway: RabbitMQ then closed the whole connection or, if a replacement channel already held that number, ran the get on the replacement, so the callback never ran. Call it from <code>on_open_callback</code> or later (#1919).</p>
+<h3 id="an-explicit-channel-number-past-channel_max-raises-nofreechannels">An explicit channel number past <code>channel_max</code> raises <code>NoFreeChannels</code><a class="headerlink" href="#an-explicit-channel-number-past-channel_max-raises-nofreechannels" title="Permanent link">&para;</a></h3>
+<p><code>connection.channel(channel_number=n)</code> now checks the negotiated <code>channel_max</code> as automatic numbering does, and raises <code>NoFreeChannels</code> when the limit is reached, leaving the connection open. RabbitMQ used to close the connection with 530 (#1894).</p>
+<h3 id="field-tables-nested-more-than-32-levels-deep-are-refused-when-sent">Field tables nested more than 32 levels deep are refused when sent<a class="headerlink" href="#field-tables-nested-more-than-32-levels-deep-are-refused-when-sent" title="Permanent link">&para;</a></h3>
+<p><code>basic_publish</code> raises <code>ValueError</code> for headers nested deeper than pika accepts when receiving, before anything is written. Assigning such a table, or one with an unsupported value, to the connection parameters' <code>client_properties</code> now raises on assignment instead of losing the stream during the handshake (#1892).</p>
 <h2 id="upgrading-to-151">Upgrading to 1.5.1<a class="headerlink" href="#upgrading-to-151" title="Permanent link">&para;</a></h2>
 <p>Five changes are worth reading before you upgrade.</p>
 <h3 id="pikaconnection-publishers-now-wait-for-the-socket"><code>pika.Connection</code> publishers now wait for the socket<a class="headerlink" href="#pikaconnection-publishers-now-wait-for-the-socket" title="Permanent link">&para;</a></h3>
@@ -3397,6 +3551,34 @@
 <p>Two properties of the generated code account for it. Every generated constructor defaults its arguments to <code>None</code>, so fields are optional even though a frame off the wire always carries them. And AMQP <code>shortstr</code> has no declared encoding, so pika falls back to raw <code>bytes</code> on invalid UTF-8, making <code>routing_key</code>, <code>exchange</code> and <code>consumer_tag</code> all <code>str | bytes | None</code>.</p>
 <p>The errors are accurate and the annotations are an improvement, so nothing here should be reverted. The FAQ covers the narrowing idioms: https://pika.github.io/pika/latest/faq/</p>
 <p><code>pyright</code> users see little change, since it reported most of these already.</p>
+<h2 id="152-2026-12-15"><a href="https://github.com/pika/pika/tree/1.5.2">1.5.2</a> (2026-12-15)<a class="headerlink" href="#152-2026-12-15" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/pika/pika/compare/1.5.1...1.5.2">Full Changelog</a></p>
+<p><strong>Implemented enhancements:</strong></p>
+<ul>
+<li>Run macOS tests weekly and type-check kqueue on Linux <a href="https://github.com/pika/pika/pull/1922">#1922</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li>Run macOS CI weekly instead of on every change <a href="https://github.com/pika/pika/issues/1921">#1921</a></li>
+<li>Enforce max field-table nesting depth during encoding <a href="https://github.com/pika/pika/pull/1892">#1892</a> (<a href="https://github.com/ewwhardik">ewwhardik</a>)</li>
+<li>Refuse to encode field tables nested deeper than pika will decode <a href="https://github.com/pika/pika/issues/1887">#1887</a></li>
+</ul>
+<p><strong>Fixed bugs:</strong></p>
+<ul>
+<li>Raise from <code>basic_get</code> on a channel that is not open <a href="https://github.com/pika/pika/pull/1919">#1919</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li><code>Channel.basic_get</code> on a closed channel sends on the old number instead of raising <a href="https://github.com/pika/pika/issues/1918">#1918</a></li>
+<li>Keep encode errors' text bounded and free of other headers <a href="https://github.com/pika/pika/pull/1915">#1915</a> (<a href="https://github.com/lukebakken">lukebakken</a>)</li>
+<li><code>UnencodableLongError</code> repr fails for a huge int and wedges the connection <a href="https://github.com/pika/pika/issues/1910">#1910</a></li>
+<li>An unsupported header value puts earlier headers in the exception text <a href="https://github.com/pika/pika/issues/1909">#1909</a></li>
+<li>Reject NaN timeouts in <code>Parameters</code> and the select <code>IOLoop</code> <a href="https://github.com/pika/pika/pull/1896">#1896</a> (<a href="https://github.com/marco8154">marco8154</a>)</li>
+<li>Reject an out-of-range <code>Decimal</code> before expanding its exponent <a href="https://github.com/pika/pika/pull/1895">#1895</a> (<a href="https://github.com/marco8154">marco8154</a>)</li>
+<li>Apply the <code>channel_max</code> limit to explicit channel numbers <a href="https://github.com/pika/pika/pull/1894">#1894</a> (<a href="https://github.com/youdie006">youdie006</a>)</li>
+<li>Report a failure pika raises while connecting as <code>StreamLostError</code>, not a probable auth or protocol error <a href="https://github.com/pika/pika/pull/1893">#1893</a> (<a href="https://github.com/ewwhardik">ewwhardik</a>)</li>
+<li>Validate exchange names in <code>exchange_delete</code>, <code>exchange_unbind</code> and <code>queue_unbind</code> <a href="https://github.com/pika/pika/pull/1891">#1891</a> (<a href="https://github.com/dylanpulver">dylanpulver</a>)</li>
+<li>Return <code>NotImplemented</code> from <code>AMQPObject.__eq__</code> for other types <a href="https://github.com/pika/pika/pull/1889">#1889</a> (<a href="https://github.com/kevincommits">kevincommits</a>)</li>
+<li>An over-nested <code>Connection.Start</code> is reported as an incompatible protocol version <a href="https://github.com/pika/pika/issues/1886">#1886</a></li>
+</ul>
+<p><strong>Merged pull requests:</strong></p>
+<ul>
+<li>build(deps): bump the github-actions group across 1 directory with 3 updates <a href="https://github.com/pika/pika/pull/1888">#1888</a> (<a href="https://github.com/apps/dependabot">dependabot[bot]</a>)</li>
+</ul>
 <h2 id="151-2026-12-02"><a href="https://github.com/pika/pika/tree/1.5.1">1.5.1</a> (2026-12-02)<a class="headerlink" href="#151-2026-12-02" title="Permanent link">&para;</a></h2>
 <p><a href="https://github.com/pika/pika/compare/1.5.0...1.5.1">Full Changelog</a></p>
 <p><strong>Implemented enhancements:</strong></p>
