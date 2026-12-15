@@ -472,5 +472,6 @@ class CallbackManager:
         LOGGER.debug('%i registered uses left', callback_dict[self.CALLS])
 
         if callback_dict[self.CALLS] <= 0:
-            self.remove(prefix, key, callback_dict[self.CALLBACK],
-                        callback_dict[self.ARGUMENTS])
+            # remove() also matches other registrations of the same callable.
+            self._stack[prefix][key].remove(callback_dict)
+            self._cleanup_callback_dict(prefix, key)
