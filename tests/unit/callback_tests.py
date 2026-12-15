@@ -209,6 +209,41 @@ class CallbackTests(unittest.TestCase):
         self.obj.process(self.PREFIX, self.KEY, self, args)
         self.assertNotIn(self.PREFIX, self.obj._stack)
 
+    def test_one_shot_keeps_registration_for_another_caller(self):
+        for caller in (self, self.mock_caller):
+            self.obj.add(self.PREFIX,
+                         self.KEY,
+                         self.callback_mock,
+                         only_caller=caller)
+
+        self.obj.process(self.PREFIX, self.KEY, self, 'first')
+        self.obj.process(self.PREFIX, self.KEY, self, 'ignored')
+        self.obj.process(self.PREFIX, self.KEY, self.mock_caller, 'second')
+
+        self.assertEqual(
+            self.callback_mock.call_args_list,
+            [mock.call('first'), mock.call('second')])
+        self.assertIsNone(self.obj.pending(self.PREFIX, self.KEY))
+
+    def test_filtered_one_shot_keeps_unfiltered_callback(self):
+        self.obj.add(self.PREFIX, self.KEY, self.callback_mock, one_shot=False)
+        self.obj.add(self.PREFIX,
+                     self.KEY,
+                     self.callback_mock,
+                     arguments={'consumer_tag': 'first'})
+
+        first = frame.Method(1, spec.Basic.ConsumeOk('first'))
+        second = frame.Method(1, spec.Basic.ConsumeOk('second'))
+        self.obj.process(self.PREFIX, self.KEY, self, first)
+        self.obj.process(self.PREFIX, self.KEY, self, second)
+
+        self.assertEqual(
+            self.callback_mock.call_args_list,
+            [mock.call(first),
+             mock.call(first),
+             mock.call(second)])
+        self.assertEqual(self.obj.pending(self.PREFIX, self.KEY), 1)
+
     def test_process_non_one_shot_prefix_not_removed(self):
         self.obj.add(self.PREFIX, self.KEY, self.callback_mock, one_shot=False)
         self.obj.process(self.PREFIX, self.KEY, self)
