@@ -5,6 +5,7 @@ import contextlib
 import threading
 import time
 import traceback
+import types
 import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
@@ -24,6 +25,7 @@ from pika.adapters.thread_safe_connection import (
     _validate_shutdown_drain_timeout,
     _with_close_traceback,
 )
+from pika.callback import CallbackManager
 from pika.channel import Channel as _AsyncChannel
 from pika.connection import Connection as _AsyncConnection
 from pika.exceptions import (
@@ -4163,6 +4165,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
                 on_open_callback(mock_raw_ch)
                 # ...and then the connection closes before the caller wakes.
                 conn._closed_reason = reason
+                return mock_raw_ch
 
             mock_conn.channel.side_effect = fake_channel
             cb()
@@ -5630,6 +5633,223 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             conn.channel(timeout=0.5)
         self.assertIs(ctx.exception, boom)
+
+
+class _Interrupted(BaseException):
+    """An asynchronous exception the test runner will not mistake for Ctrl-C."""
+
+
+class _HookedEvent(threading.Event):
+    """An event whose `wait` returns whatever *on_wait* returns, or raises what it raises."""
+
+    def __init__(self, on_wait):
+        super().__init__()
+        self._on_wait = on_wait
+
+    def wait(self, timeout=None):
+        return self._on_wait()
+
+
+class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
+    """
+    `Connection.channel()` closes a channel the caller never received (#1903).
+
+    The raw channels are real `pika.channel.Channel` objects. What the client sends is recorded by
+    the mocked connection's `_send_method`, and the broker's replies go through a real
+    `CallbackManager`, as `pika.connection.Connection._process_callbacks` delivers them. IOLoop
+    callbacks queue until the test runs them, so each ordering is chosen rather than raced.
+    """
+
+    def setUp(self):
+        self.conn, self.mock_conn, self.mock_ioloop = self._make_connection()
+        self.mock_conn.callbacks = CallbackManager()
+        self.mock_conn.channel.side_effect = self._open_raw_channel
+        self.raw_channels = []
+        self.answer_open = False
+        self.ioloop_queue = []
+        self.mock_ioloop.add_callback_threadsafe.side_effect = self.ioloop_queue.append
+
+    def _open_raw_channel(self, on_open_callback):
+        raw = _AsyncChannel(self.mock_conn,
+                            len(self.raw_channels) + 1, on_open_callback)
+        raw.open()
+        self.raw_channels.append(raw)
+        if self.answer_open:
+            self._reply(raw, spec.Channel.OpenOk())
+        return raw
+
+    def _run_ioloop(self, limit=None):
+        ran = 0
+        while self.ioloop_queue and (limit is None or ran < limit):
+            self.ioloop_queue.pop(0)()
+            ran += 1
+
+    def _reply(self, raw, method):
+        self.mock_conn.callbacks.process(
+            raw.channel_number, method, self.mock_conn,
+            frame.Method(raw.channel_number, method))
+
+    def _sent(self, raw):
+        return [
+            call[0][1].NAME
+            for call in self.mock_conn._send_method.call_args_list
+            if call[0][0] == raw.channel_number
+        ]
+
+    def _channel_with_wait(self, on_wait, timeout):
+        # Only this module's `threading` is replaced, so no other thread's events change.
+        stand_in = types.SimpleNamespace(
+            **{name: getattr(threading, name) for name in dir(threading)})
+        stand_in.Event = lambda: _HookedEvent(on_wait)
+        with patch('pika.adapters.thread_safe_connection.threading', stand_in):
+            return self.conn.channel(timeout=timeout)
+
+    def test_channel_requested_after_the_timeout_is_closed(self):
+        with self.assertRaises(TimeoutError):
+            self.conn.channel(timeout=0)
+        self._run_ioloop()
+        raw, = self.raw_channels
+        self._reply(raw, spec.Channel.OpenOk())
+        self._reply(raw, spec.Channel.CloseOk())
+
+        self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
+        self.assertTrue(raw.is_closed)
+        self.assertEqual(self.conn._channels, [])
+
+    def test_channel_still_opening_at_timeout_is_closed(self):
+        self.mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        with self.assertRaises(TimeoutError):
+            self.conn.channel(timeout=0)
+        raw, = self.raw_channels
+        self.assertTrue(raw.is_closing, 'the timed-out open was not abandoned')
+        self.assertEqual(self._sent(raw), ['Channel.Open'])
+
+        # Closing while opening suppresses OpenOk, so the open never completes.
+        self._reply(raw, spec.Channel.OpenOk())
+        self.assertTrue(raw.is_closing)
+        self._reply(raw, spec.Channel.CloseOk())
+
+        self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
+        self.assertTrue(raw.is_closed)
+        self.assertEqual(self.conn._channels, [])
+
+    def test_channel_whose_open_ok_lands_after_the_wait_expires_is_closed(self):
+
+        def open_ok_after_the_wait_expired():
+            self._run_ioloop()
+            self._reply(self.raw_channels[0], spec.Channel.OpenOk())
+            return False
+
+        with self.assertRaises(TimeoutError):
+            self._channel_with_wait(open_ok_after_the_wait_expired, timeout=5)
+        raw, = self.raw_channels
+        self._run_ioloop()
+        self._reply(raw, spec.Channel.CloseOk())
+
+        self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
+        self.assertTrue(raw.is_closed)
+        self.assertEqual(self.conn._channels, [])
+
+    def test_channel_returned_to_the_caller_stays_open(self):
+        self.mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        self.answer_open = True
+
+        ch = self.conn.channel(timeout=5)
+
+        raw, = self.raw_channels
+        self.assertIs(ch._channel, raw)
+        self.assertTrue(raw.is_open)
+        self.assertEqual(self._sent(raw), ['Channel.Open'])
+        self.assertEqual(self.conn._channels, [ch])
+
+    def test_channel_the_broker_closed_first_is_not_closed_again(self):
+        with self.assertRaises(TimeoutError):
+            self.conn.channel(timeout=0)
+        self._run_ioloop(limit=1)
+        raw, = self.raw_channels
+        self._reply(raw, spec.Channel.OpenOk())
+        self._reply(
+            raw,
+            spec.Channel.Close(reply_code=406,
+                               reply_text='PRECONDITION_FAILED',
+                               class_id=0,
+                               method_id=0))
+        with patch.object(raw, 'close', wraps=raw.close) as close:
+            self._run_ioloop()
+
+        close.assert_not_called()
+        self.assertTrue(raw.is_closed)
+        self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.CloseOk'])
+
+    def test_failed_close_of_an_abandoned_channel_is_logged_not_raised(self):
+        with self.assertRaises(TimeoutError):
+            self.conn.channel(timeout=0)
+        self._run_ioloop(limit=1)
+        raw, = self.raw_channels
+        self._reply(raw, spec.Channel.OpenOk())
+        self.mock_conn._send_method.side_effect = ConnectionWrongStateError(
+            'connection is closed')
+
+        # On the IOLoop thread an exception here would end the connection.
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'DEBUG') as logs:
+            self._run_ioloop()
+
+        self.assertTrue(raw.is_closing, 'the abandoned channel was not closed')
+        self.assertIn('ConnectionWrongStateError', '\n'.join(logs.output))
+
+    def test_timeout_survives_a_failed_wakeup_for_the_close(self):
+
+        def queue_then_fail_to_wake(callback):
+            # As `add_callback_threadsafe` does: queue first, then wake.
+            self.ioloop_queue.append(callback)
+            if len(self.ioloop_queue) > 1:
+                raise OSError('wakeup failed')
+
+        self.mock_ioloop.add_callback_threadsafe.side_effect = (
+            queue_then_fail_to_wake)
+        with self.assertRaises(TimeoutError):
+            self.conn.channel(timeout=0)
+        self._run_ioloop()
+        raw, = self.raw_channels
+        self._reply(raw, spec.Channel.OpenOk())
+        self._reply(raw, spec.Channel.CloseOk())
+
+        self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
+        self.assertTrue(raw.is_closed)
+
+    def test_channel_abandoned_by_an_interrupted_wait_is_closed(self):
+
+        def interrupted():
+            self._run_ioloop()
+            raise _Interrupted
+
+        with self.assertRaises(_Interrupted):
+            self._channel_with_wait(interrupted, timeout=None)
+        self._run_ioloop()
+        raw, = self.raw_channels
+        self._reply(raw, spec.Channel.OpenOk())
+        self._reply(raw, spec.Channel.CloseOk())
+
+        self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
+        self.assertTrue(raw.is_closed)
+
+    def test_connection_lost_before_the_abandoned_close_runs(self):
+        with self.assertRaises(TimeoutError):
+            self.conn.channel(timeout=0)
+        self._run_ioloop(limit=1)
+        raw, = self.raw_channels
+        reason = exceptions.StreamLostError('connection lost')
+        # SelectConnection closes its channels, then reports the connection closed.
+        raw._on_close_meta(reason)
+        self.conn._on_connection_closed(self.mock_conn, reason)
+        with patch.object(raw, 'close', wraps=raw.close) as close:
+            self._run_ioloop()
+
+        close.assert_not_called()
+        self.assertTrue(raw.is_closed)
+        self.assertEqual(self._sent(raw), ['Channel.Open'])
+        self.assertEqual(self.conn._channels, [])
 
 
 if __name__ == '__main__':
