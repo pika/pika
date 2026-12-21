@@ -14,7 +14,8 @@ def require_string(value: Any, value_name: str) -> None:
     :raises: TypeError
     """
     if not isinstance(value, str):
-        raise TypeError(f'{value_name} must be a str, but got {value!r}')
+        raise TypeError(
+            f'{value_name} must be a str, but got {type(value).__name__}')
 
 
 def require_name(value: Any, value_name: str) -> None:
@@ -26,8 +27,8 @@ def require_name(value: Any, value_name: str) -> None:
     :raises: TypeError
     """
     if not isinstance(value, (str, bytes)):
-        raise TypeError(
-            f'{value_name} must be a str or bytes, but got {value!r}')
+        raise TypeError(f'{value_name} must be a str or bytes, but got '
+                        f'{type(value).__name__}')
 
 
 def require_callback(callback: Callable[..., Any],
