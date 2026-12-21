@@ -384,7 +384,27 @@ class ExceptionTests(unittest.TestCase):
         self.assertEqual(
             repr(exceptions.UnencodableFloatError(float('nan'))),
             'UnencodableFloatError: float value is not finite, which RabbitMQ '
-            'cannot decode: nan')
+            'cannot decode, or is a pika.data.Float beyond single precision: nan'
+        )
+
+    def test_unencodable_integer_error_names_an_int_subclass_by_its_stored_value(
+            self):
+
+        class Lying(int):
+
+            def __int__(self):
+                raise AssertionError('__int__ must not be called')
+
+        self.assertEqual(
+            str(exceptions.UnencodableIntegerError(Lying(300))),
+            'integer value is outside the range of its AMQP field-table type: '
+            'Lying(300)')
+
+    def test_unencodable_integer_error_repr(self):
+        self.assertEqual(
+            repr(exceptions.UnencodableIntegerError(128)),
+            'UnencodableIntegerError: integer value is outside the range of '
+            'its AMQP field-table type: 128')
 
     def test_unencodable_long_error_repr(self):
         self.assertEqual(

@@ -449,13 +449,18 @@ def _bounded_value(value: Any) -> str:
     Return `str(value)`, cut after 300 characters with an ellipsis.
 
     An int is never cut: one of more than 300 digits is given as its size in bits, and a value
-    too large to print at all by its type.
+    too large to print at all by its type. An int subclass, such as a `pika.data` marker, is given
+    with its type name, as `ShortInt(40000)`.
     """
     if isinstance(value, int):
         # str() of an int past 4300 digits raises (#1910).
+        name = 'int' if type(value) is int else type(value).__name__
         if abs(value) >= _BOUNDED_INT:
-            return f'an int of {value.bit_length()} bits'
-        return str(value)
+            return f'an {name} of {value.bit_length()} bits'
+        if type(value) is int:
+            return str(value)
+        # `int.__index__` reads the stored value, which a subclass's `__int__` cannot change.
+        return f'{name}({int.__index__(value)})'
     try:
         text = str(value)
     except ValueError:
@@ -489,10 +494,16 @@ class UnencodableDecimalError(_UnencodableValueError):
 
 
 class UnencodableFloatError(_UnencodableValueError):
-    _DESCRIPTION = 'float value is not finite, which RabbitMQ cannot decode'
+    _DESCRIPTION = (
+        'float value is not finite, which RabbitMQ cannot decode, or is a pika.data.Float '
+        'beyond single precision')
 
 
-class UnencodableLongError(_UnencodableValueError):
+class UnencodableIntegerError(_UnencodableValueError):
+    _DESCRIPTION = 'integer value is outside the range of its AMQP field-table type'
+
+
+class UnencodableLongError(UnencodableIntegerError):
     _DESCRIPTION = (
         'integer value has no AMQP field-table representation (outside signed 64-bit)'
     )

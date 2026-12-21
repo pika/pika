@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import socket
 import threading
 import time
 import traceback
@@ -9,7 +10,8 @@ import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
 
-from pika import exceptions, frame, spec
+from pika import ConnectionParameters, exceptions, frame, spec
+from pika.adapters.select_connection import _PollerBase
 from pika.adapters.thread_safe_connection import (
     _CLOSE_HANDSHAKE_FLOOR,
     DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
@@ -32,6 +34,7 @@ from pika.exceptions import (
     ConnectionWrongStateError,
     WorkQueueFullError,
 )
+from tests.misc.test_utils import retry_assertion
 
 #: Stand-in owner for pools built without a `Connection`.  Module level so the
 #: pool's weak reference stays live for the test's duration.
@@ -5012,6 +5015,16 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
         drain.assert_called_once_with()
 
+    def test_the_ioloop_is_closed_however_its_thread_ends(self):
+        for ending in (None, RuntimeError('crashed'), SystemExit(3)):
+            with self.subTest(ending=ending):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                with contextlib.ExitStack() as stack:
+                    if isinstance(ending, SystemExit):
+                        stack.enter_context(self.assertRaises(SystemExit))
+                    self._run_ioloop_body_again(conn, mock_ioloop, ending)
+                mock_ioloop.close.assert_called_once_with()
+
     def test_close_schedules_close_and_joins_thread(self):
         conn, mock_conn, mock_ioloop = self._make_connection()
         conn._ioloop_thread = MagicMock()
@@ -5577,6 +5590,33 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
                 Connection(parameters='params', on_open_error_callback=user_cb)
 
         user_cb.assert_called_once_with(mock_conn, error)
+
+    def test_a_refused_connection_closes_the_ioloop_interrupt_sockets(self):
+        pairs = []
+        get_interrupt_pair = _PollerBase._get_interrupt_pair
+
+        def recording_pair():
+            pairs.append(get_interrupt_pair())
+            return pairs[-1]
+
+        # Bound but not listening, so the port stays refused and no other test can take it.
+        with socket.socket() as unused, patch.object(
+                _PollerBase, '_get_interrupt_pair',
+                side_effect=recording_pair), self.assertRaises(
+                    AMQPConnectionError):
+            unused.bind(('127.0.0.1', 0))
+            Connection(
+                ConnectionParameters('127.0.0.1',
+                                     unused.getsockname()[1]))
+
+        # The resolver thread may still be waking the loop, and then it closes the pair.
+        @retry_assertion(10)
+        def assert_closed():
+            self.assertEqual(
+                [[sock.fileno() for sock in pair] for pair in pairs],
+                [[-1, -1]])
+
+        assert_closed()
 
 
 class ConnectionCloseFromIOLoopTests(_ConnectionHarness, unittest.TestCase):

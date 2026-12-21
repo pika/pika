@@ -10,6 +10,7 @@ real AMQP frame exchange, and real concurrent threads.
 """
 
 import contextlib
+import struct
 import threading
 import time
 import unittest
@@ -41,6 +42,45 @@ class ThreadSafeTestCaseBase(unittest.TestCase):
     @staticmethod
     def _unique_queue():
         return f'tsc-test-{uuid.uuid4().hex}'
+
+
+class TestNarrowHeaderTypesAreAcceptedByTheBroker(ThreadSafeTestCaseBase):
+
+    def test(self):
+        headers = {
+            'b': pika.data.ShortShortInt(-128),
+            'B': pika.data.ShortShortUInt(255),
+            's': pika.data.ShortInt(-32768),
+            'u': pika.data.ShortUInt(65535),
+            'i': pika.data.LongUInt(4294967295),
+            'l': pika.data.LongLong(-1),
+            'f': pika.data.Float(0.1),
+        }
+        ch = self._connect().channel()
+        queue = ch.queue_declare(queue='', exclusive=True).method.queue
+        ch.basic_publish(exchange='',
+                         routing_key=queue,
+                         body=b'',
+                         properties=pika.BasicProperties(headers=headers))
+
+        method, properties, _ = ch.basic_get(queue, auto_ack=True)
+
+        self.assertIsNotNone(method, 'the broker did not route the message')
+        # 0.1 survives only as a double, so the single it returns shows `f` was sent.
+        single = struct.unpack('>f', struct.pack('>f', 0.1))[0]
+        self.assertEqual(properties.headers, dict(headers, f=single))
+        self.assertEqual(
+            {
+                key: type(value) for key, value in properties.headers.items()
+            }, {
+                'b': int,
+                'B': int,
+                's': int,
+                'u': int,
+                'i': int,
+                'l': pika.data.LongLong,
+                'f': float,
+            })
 
 
 class TestBasicLifecycle(ThreadSafeTestCaseBase):
@@ -615,6 +655,17 @@ class TestAddCallbackThreadsafeAfterClose(ThreadSafeTestCaseBase):
             conn.add_callback_threadsafe(called.set)
 
         self.assertFalse(called.is_set())
+
+
+class TestCloseReleasesTheIOLoopInterruptSockets(ThreadSafeTestCaseBase):
+    """The IOLoop's interrupt socket pair is closed by close(), not by the garbage collector."""
+
+    def test(self):
+        conn = self._connect()
+        poller = conn._connection.ioloop._poller
+        pair = poller._r_interrupt, poller._w_interrupt
+        conn.close()
+        self.assertEqual([sock.fileno() for sock in pair], [-1, -1])
 
 
 class TestContextManager(ThreadSafeTestCaseBase):
