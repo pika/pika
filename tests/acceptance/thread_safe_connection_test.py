@@ -657,6 +657,17 @@ class TestAddCallbackThreadsafeAfterClose(ThreadSafeTestCaseBase):
         self.assertFalse(called.is_set())
 
 
+class TestCloseReleasesTheIOLoopInterruptSockets(ThreadSafeTestCaseBase):
+    """The IOLoop's interrupt socket pair is closed by close(), not by the garbage collector."""
+
+    def test(self):
+        conn = self._connect()
+        poller = conn._connection.ioloop._poller
+        pair = poller._r_interrupt, poller._w_interrupt
+        conn.close()
+        self.assertEqual([sock.fileno() for sock in pair], [-1, -1])
+
+
 class TestContextManager(ThreadSafeTestCaseBase):
     """The context manager must close the connection on exit."""
 

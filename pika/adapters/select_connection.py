@@ -80,18 +80,26 @@ class SelectConnection(BaseConnection):
             connection workflow via the `create_connection()` factory.
         :raises RuntimeError:
         """
+        own_ioloop = None
         if isinstance(custom_ioloop, nbio_interface.AbstractIOServices):
             nbio = custom_ioloop
         else:
-            nbio = SelectorIOServicesAdapter(custom_ioloop or IOLoop())
+            if not custom_ioloop:
+                custom_ioloop = own_ioloop = IOLoop()
+            nbio = SelectorIOServicesAdapter(custom_ioloop)
 
-        super().__init__(
-            parameters,
-            on_open_callback,
-            on_open_error_callback,
-            on_close_callback,
-            nbio,
-            internal_connection_workflow=internal_connection_workflow)
+        try:
+            super().__init__(
+                parameters,
+                on_open_callback,
+                on_open_error_callback,
+                on_close_callback,
+                nbio,
+                internal_connection_workflow=internal_connection_workflow)
+        except BaseException:
+            if own_ioloop is not None:
+                own_ioloop.close()
+            raise
 
     @classmethod
     @override
@@ -379,9 +387,10 @@ class IOLoop(AbstractSelectorIOLoop):
         """
         Release IOLoop's resources.
 
-        `IOLoop.close` is intended to be called by the application or test code only after
-        `IOLoop.start()` returns. After calling `close()`, no other interaction with the closed
-        instance of `IOLoop` should be performed.
+        `IOLoop.close` must not be called while `IOLoop.start()` is running. After calling
+        `close()`, no other interaction with the closed instance of `IOLoop` should be performed. A
+        thread still waking the loop through `add_callback_threadsafe` closes its interrupt sockets
+        when that wakeup finishes, rather than `close()` waiting for it.
         """
         if self._callbacks is not None:
             self._poller.close()
@@ -633,6 +642,9 @@ class _PollerBase(abc.ABC):
 
         self._stopping = False
 
+        # Set by `close`; see `_close_interrupt_pair`.
+        self._close_requested = False
+
         # Create ioloop-interrupt socket pair and register read handler.
         r_interrupt, w_interrupt = self._get_interrupt_pair()
         self._r_interrupt: socket.socket | None = r_interrupt
@@ -644,30 +656,48 @@ class _PollerBase(abc.ABC):
         """
         Release poller's resources.
 
-        `close()` is intended to be called after the poller's `start()` method returns. After
-        calling `close()`, no other interaction with the closed poller instance should be performed.
+        `close()` must not be called while the poller's `start()` method is running. After calling
+        `close()`, no other interaction with the closed poller instance should be performed. If
+        another thread is waking the poller, that thread closes the interrupt socket pair once it is
+        done, so `close()` never waits for it.
         """
-        # Unregister and close ioloop-interrupt socket pair; mutual exclusion is
-        # necessary to avoid race condition with `wake_threadsafe` executing in
-        # another thread's context
         assert not self._running, 'Cannot call close() before start() unwinds.'
 
-        with self._waking_mutex:
-            if self._w_interrupt is not None:
-                assert self._r_interrupt is not None
-                self.remove_handler(self._r_interrupt.fileno())
+        try:
+            if self._fd_handlers is not None:
+                if self._r_interrupt is not None:
+                    self.remove_handler(self._r_interrupt.fileno())
+                self.deactivate_poller()
+                self._fd_handlers = None
+                self._fd_events = None
+                self._processing_fd_event_map = None
+        finally:
+            self._close_requested = True
+            self._close_interrupt_pair()
+
+    def _close_interrupt_pair(self) -> None:
+        """Close the interrupt socket pair, unless another thread holds `_waking_mutex`."""
+        # Waiting could deadlock, as in `wake_threadsafe`. The flag is set before this try and
+        # read after the holder releases, so one of the two always closes the pair.
+        acquired = False
+        try:
+            acquired = self._waking_mutex.acquire(blocking=False)
+            if acquired:
                 # Cleared before closing, so a wakeup re-entering from a signal
                 # handler returns instead of sending on a closed socket.
-                r_interrupt, w_interrupt = self._r_interrupt, self._w_interrupt
+                pair = (self._r_interrupt, self._w_interrupt)
                 self._r_interrupt = self._w_interrupt = None
-                r_interrupt.close()
-                w_interrupt.close()
-
-        self.deactivate_poller()
-
-        self._fd_handlers = None
-        self._fd_events = None
-        self._processing_fd_event_map = None
+                for sock in pair:
+                    if sock is not None:
+                        try:
+                            sock.close()
+                        except OSError as error:
+                            LOGGER.warning(
+                                'Failed to close an interrupt socket: %r',
+                                error)
+        finally:
+            if acquired:
+                self._waking_mutex.release()
 
     def wake_threadsafe(self) -> None:
         """
@@ -681,8 +711,12 @@ class _PollerBase(abc.ABC):
             self._send_wakeup()
             return
 
-        with self._waking_mutex:
-            self._send_wakeup()
+        try:
+            with self._waking_mutex:
+                self._send_wakeup()
+        finally:
+            if self._close_requested:
+                self._close_interrupt_pair()
 
     def _send_wakeup(self) -> None:
         """Write a byte to the interrupt socket, if it is still open."""
@@ -831,9 +865,9 @@ class _PollerBase(abc.ABC):
         LOGGER.debug('Entering IOLoop')
         self._thread = threading.current_thread()
         self._running = True
-        self.activate_poller()
 
         try:
+            self.activate_poller()
             # Run event loop
             while not self._stopping:
                 self.poll()
