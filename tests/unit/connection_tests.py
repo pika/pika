@@ -988,6 +988,34 @@ class ConnectionTests(unittest.TestCase):
         self.assertNotIn(b'consumer_cancel_notify',
                          client_properties['capabilities'])
 
+    def test_client_properties_str_and_bytes_capabilities_both_kept(self):
+        params = connection.ConnectionParameters(client_properties={
+            'capabilities': {
+                'a': True
+            },
+            b'capabilities': {
+                'b': True
+            },
+        })
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        capabilities = conn._client_properties['capabilities']
+        self.assertIs(capabilities['a'], True)
+        self.assertIs(capabilities['b'], True)
+
+    def test_client_properties_capabilities_set_later_not_a_dict_ignored(self):
+        params = connection.ConnectionParameters(client_properties={})
+        params.client_properties['capabilities'] = None
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        self.assertIs(
+            conn._client_properties['capabilities']['consumer_cancel_notify'],
+            True)
+
     def test_client_properties_capabilities_not_a_dict_raises(self):
         for value in (None, False, 'custom', []):
             for key in ('capabilities', b'capabilities'):

@@ -1801,15 +1801,14 @@ class Connection(abc.ABC):
         }
 
         # bytes keys encode like str ones, so normalise them or a duplicate would reach the broker.
-        overrides = {
-            _str_key(key): value
-            for key, value in (self.params.client_properties or {}).items()
-        }
-        user_capabilities = {
-            _str_key(key): value
-            for key, value in overrides.pop('capabilities', {}).items()
-        }
-        properties.update(overrides)
+        user_capabilities: dict[Any, Any] = {}
+        for key, value in (self.params.client_properties or {}).items():
+            key = _str_key(key)
+            if key != 'capabilities':
+                properties[key] = value
+            elif isinstance(value, dict):
+                user_capabilities.update(
+                    (_str_key(name), flag) for name, flag in value.items())
         # pika's flags win: switching one off would break the features that rely on it (#1791).
         properties['capabilities'] = {
             **user_capabilities,
