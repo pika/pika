@@ -9,7 +9,7 @@ from twisted.internet import defer, reactor
 from twisted.internet import error as twisted_error
 from twisted.python.failure import Failure
 
-from pika import spec
+from pika import exceptions, spec
 from pika.adapters.twisted_connection import (
     ClosableDeferredQueue,
     ReceivedMessage,
@@ -887,6 +887,18 @@ class TwistedProtocolConnectionTestCase(TestCase):
         self.conn._on_connection_failed(mock.Mock())
         self.assertFailure(d, AMQPConnectionError)
         assert d.called
+
+    def test_on_connection_failed_reports_the_error_it_was_given(self):
+        d = self.conn.ready
+        assert d is not None
+        cause = exceptions.InvalidFrameError('bad frame')
+        error = exceptions.StreamLostError('Stream connection lost')
+        error.__cause__ = cause
+        self.conn._on_connection_failed(mock.Mock(), error)
+        failures = []
+        d.addErrback(failures.append)
+        self.assertIs(failures[0].value, error)
+        self.assertIs(failures[0].value.__cause__, cause)
 
     def test_on_connection_failed_twice(self):
         # Verify that calling _on_connection_failed twice will not cause an

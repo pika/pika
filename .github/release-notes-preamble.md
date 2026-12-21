@@ -8,4 +8,6 @@
 
 A heartbeat callable that raises, or returns an invalid value, while the connection is tuned now ends the connection attempt with its own exception, which reaches `on_open_error_callback` or is raised by `BlockingConnection`. In 1.5.2 it arrived as a `StreamLostError` with that exception as its `__cause__`, or as `ProbableAccessDeniedError` when it was an `OSError`, so `except AMQPConnectionError` no longer catches it (#1917, #1925).
 
+`TwistedProtocolConnection.ready` now errbacks with the error that ended the connection attempt, such as `ProbableAuthenticationError`, or a `StreamLostError` whose `__cause__` is the frame that failed to decode, as the other adapters report it. It used to errback with `AMQPConnectionError(1)` whatever happened (#1905).
+
 The same notes are in the changelog, which also carries the full version history: https://pika.github.io/pika/latest/changelog/

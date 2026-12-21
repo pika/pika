@@ -1353,14 +1353,16 @@ class TwistedProtocolConnection(protocol.Protocol):
 
     def _on_connection_failed(self,
                               _connection: pika.connection.Connection,
-                              _error_message: Exception | None = None) -> None:
+                              error: Exception | None = None) -> None:
         d, self.ready = self.ready, None
         if d:
-            attempts = self._impl.params.connection_attempts
-            exc = exceptions.AMQPConnectionError(attempts,
-                                                 host=self._impl.params.host,
-                                                 port=self._impl.params.port)
-            d.errback(exc)
+            if error is None:
+                attempts = self._impl.params.connection_attempts
+                error = exceptions.AMQPConnectionError(
+                    attempts,
+                    host=self._impl.params.host,
+                    port=self._impl.params.port)
+            d.errback(error)
 
     def _on_connection_closed(self, _connection: pika.connection.Connection,
                               exception: Exception | Failure) -> None:
