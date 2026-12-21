@@ -2591,10 +2591,13 @@ class Connection:
             (10 s). Pass ``None`` to wait indefinitely.
         :raises Exception: if the connection is closed before the channel opens.
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
-        :raises TimeoutError: if *timeout* expires before the channel opens.
+        :raises TimeoutError: if *timeout* expires before the channel opens. The pending channel
+            is closed in the background once the broker answers Channel.Open, and counts against
+            `channel_max` until then.
         """
         ready = threading.Event()
         result: list[pika.channel.Channel] = []
+        requested: list[pika.channel.Channel] = []
         error: list[BaseException | None] = [None]
 
         with self._channel_waiters_lock:
@@ -2610,48 +2613,73 @@ class Connection:
                 ready.set()
 
             try:
-                self._connection.channel(on_open_callback=_on_open)
+                requested.append(
+                    self._connection.channel(on_open_callback=_on_open))
             except Exception as exc:
                 error[0] = exc
                 ready.set()
 
-        self._connection.ioloop.add_callback_threadsafe(_open)
+        def _abandon() -> None:
+            # Runs after `_open` (FIFO, see `Channel._release_close_callback`);
+            # closing a channel that is still opening suppresses its OpenOk.
+            for raw in requested:
+                if raw.is_closing or raw.is_closed:
+                    continue
+                try:
+                    raw.close(reply_text='channel open abandoned')
+                except Exception:
+                    LOGGER.debug(
+                        'abandoned channel %s close() suppressed error',
+                        raw.channel_number,
+                        exc_info=True)
 
         try:
-            if not ready.wait(timeout=timeout):
-                raise TimeoutError(
-                    f'channel open timed out after {timeout} seconds')
-        finally:
+            self._connection.ioloop.add_callback_threadsafe(_open)
+
+            try:
+                if not ready.wait(timeout=timeout):
+                    raise TimeoutError(
+                        f'channel open timed out after {timeout} seconds')
+            finally:
+                with self._channel_waiters_lock:
+                    try:
+                        self._blocking_waiters.remove((ready, error))
+                    except ValueError:
+                        pass
+
+            if error[0] is not None:
+                raise _reraisable(error[0], self._closed_reason,
+                                  self._closed_reason_tb)
+
+            # Race guard: the connection may have closed on the IOLoop thread
+            # after _on_open fired but before we woke up.  Without this check,
+            # _shutdown_all_consumer_pools() would have already run and the
+            # newly-constructed channel's consumer pool would never be reached.
             with self._channel_waiters_lock:
-                try:
-                    self._blocking_waiters.remove((ready, error))
-                except ValueError:
-                    pass
-
-        if error[0] is not None:
-            raise _reraisable(error[0], self._closed_reason,
-                              self._closed_reason_tb)
-
-        # Race guard: the connection may have closed on the IOLoop thread
-        # after _on_open fired but before we woke up.  Without this check,
-        # _shutdown_all_consumer_pools() would have already run and the
-        # newly-constructed channel's consumer pool would never be reached.
-        with self._channel_waiters_lock:
-            reason = self._closed_reason
-            if reason is not None:
-                raise _with_close_traceback(reason, self._closed_reason_tb)
-            ch = Channel(result[0],
-                         self,
-                         work_queue_maxsize=self._work_queue_maxsize,
-                         work_queue_put_timeout=self._work_queue_put_timeout)
-            self._channels.append(ch)
-        # Register the broker-close hook on the IOLoop thread, where the raw
-        # channel's callback stack is safe to mutate.  A broker close arriving
-        # in the brief gap before this runs simply falls back to the
-        # connection-shutdown sweep, which still drops the channel from
-        # tracking.
-        self._schedule_unchecked(
-            lambda: ch._channel.add_on_close_callback(ch._on_broker_close))
+                reason = self._closed_reason
+                if reason is not None:
+                    raise _with_close_traceback(reason, self._closed_reason_tb)
+                ch = Channel(
+                    result[0],
+                    self,
+                    work_queue_maxsize=self._work_queue_maxsize,
+                    work_queue_put_timeout=self._work_queue_put_timeout)
+                self._channels.append(ch)
+            # Register the broker-close hook on the IOLoop thread, where the raw
+            # channel's callback stack is safe to mutate.  A broker close arriving
+            # in the brief gap before this runs simply falls back to the
+            # connection-shutdown sweep, which still drops the channel from
+            # tracking.
+            self._schedule_unchecked(
+                lambda: ch._channel.add_on_close_callback(ch._on_broker_close))
+        except BaseException:
+            try:
+                self._schedule_unchecked(_abandon)
+            except Exception:
+                LOGGER.debug(
+                    'scheduling abandoned channel close suppressed error',
+                    exc_info=True)
+            raise
         return ch
 
     def close(self, timeout: float | None = 10) -> None:
