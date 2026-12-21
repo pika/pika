@@ -1090,6 +1090,38 @@ class ConnectionTests(unittest.TestCase):
         self.connection.server_capabilities = None
         self.assertIs(self.connection.accept_consumer_cancel_ok, False)
 
+    def _open_error_from_heartbeat_callable(self, heartbeat):
+        self.connection.params.heartbeat = heartbeat
+        self.connection._adapter_disconnect_stream = mock.Mock()
+        self.connection._opened = False
+        method_frame = mock.Mock()
+        method_frame.method.channel_max = 40
+        method_frame.method.frame_max = 10000
+        method_frame.method.heartbeat = 10
+
+        with mock.patch.object(self.connection.callbacks,
+                               'process') as process_mock:
+            self.connection._on_connection_tune(method_frame)
+            self.connection._on_stream_terminated(None)
+
+        self.connection._adapter_disconnect_stream.assert_called_once_with()
+        return process_mock.call_args_list[0][0][4]
+
+    def test_heartbeat_callable_oserror_is_reported_as_itself(self):
+        error = PermissionError('heartbeat.conf')
+
+        def heartbeat(_conn, _server_value):
+            raise error
+
+        conn_exc = self._open_error_from_heartbeat_callable(heartbeat)
+        self.assertIs(conn_exc, error)
+
+    def test_heartbeat_callable_returning_none_is_reported_as_type_error(self):
+        conn_exc = self._open_error_from_heartbeat_callable(
+            lambda _conn, _server_value: None)
+        self.assertIs(type(conn_exc), TypeError)
+        self.assertIn('must not return None', str(conn_exc))
+
     @mock.patch('pika.heartbeat.HeartbeatChecker')
     @mock.patch('pika.frame.Method')
     @mock.patch.object(ConstructibleConnection,

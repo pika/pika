@@ -2229,15 +2229,20 @@ class Connection(abc.ABC):
         self._frame_max_tuned = True
 
         if callable(self.params.heartbeat):
-            ret_heartbeat = self.params.heartbeat(self,
-                                                  method_frame.method.heartbeat)
-            if ret_heartbeat is None or callable(ret_heartbeat):
-                # Enforce callback-specific restrictions on callback's return value
-                raise TypeError('heartbeat callback must not return None '
-                                f'or callable, but got {ret_heartbeat!r}')
+            try:
+                ret_heartbeat = self.params.heartbeat(
+                    self, method_frame.method.heartbeat)
+                if ret_heartbeat is None or callable(ret_heartbeat):
+                    # Enforce callback-specific restrictions on callback's return value
+                    raise TypeError('heartbeat callback must not return None '
+                                    f'or callable, but got {ret_heartbeat!r}')
 
-            # Leave it to heartbeat setter deal with the rest of the validation
-            self.params.heartbeat = ret_heartbeat
+                # Leave it to heartbeat setter deal with the rest of the validation
+                self.params.heartbeat = ret_heartbeat
+            except Exception as error:
+                LOGGER.exception('Error processing the heartbeat callback.')
+                self._terminate_stream(error)
+                return
 
         # Negotiate heartbeat timeout
         self.params.heartbeat = self._tune_heartbeat_timeout(
