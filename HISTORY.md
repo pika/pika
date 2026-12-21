@@ -2,6 +2,32 @@
 
 Notes for each release are also published on the [GitHub releases page](https://github.com/pika/pika/releases), generated from the pull requests and issues the release contains.
 
+## Upgrading to 1.6.0
+
+`pika.data` has six marker types, `ShortShortInt`, `ShortShortUInt`, `ShortInt`, `ShortUInt`, `LongUInt` and `Float`, that send one field-table value with a narrow integer or float tag (#1830, #1898). Plain values are encoded and received fields decoded as in 1.5.2. Some older Java, .NET, Go and pika releases close the connection on a narrow tag or misread its value, so check the consumers against the [compatibility table](https://pika.github.io/pika/latest/modules/data/#consumer-compatibility) before sending a marker.
+
+`UnencodableLongError` now derives from the new `UnencodableIntegerError`. These errors name an `int` subclass by its type in their text, and `UnencodableFloatError`'s text changed, so update any log filter that matches them.
+
+## Upgrading to 1.5.2
+
+Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.
+
+### A failure pika raises while connecting is reported as `StreamLostError`
+
+Before the connection opened, every lost stream was reported as `IncompatibleProtocolError`, `ProbableAuthenticationError` or `ProbableAccessDeniedError`, depending on the handshake step. Those are now raised only when the broker ended the stream or sent `Connection.Close`. A failure pika raises itself while handling a handshake frame, such as a malformed `Connection.Start` or a heartbeat callback that returns `None`, is now a `StreamLostError` with that failure as its `__cause__`. Code that caught the probable errors for those cases should catch `AMQPConnectionError`, which covers both (#1893).
+
+### `basic_get` raises on a channel that is not open
+
+`Channel.basic_get` now raises `ChannelWrongStateError` on a channel that is closed, closing or still opening, as the other channel operations do. It used to send `Basic.Get` anyway: RabbitMQ then closed the whole connection or, if a replacement channel already held that number, ran the get on the replacement, so the callback never ran. Call it from `on_open_callback` or later (#1919).
+
+### An explicit channel number past `channel_max` raises `NoFreeChannels`
+
+`connection.channel(channel_number=n)` now checks the negotiated `channel_max` as automatic numbering does, and raises `NoFreeChannels` when the limit is reached, leaving the connection open. RabbitMQ used to close the connection with 530 (#1894).
+
+### Field tables nested more than 32 levels deep are refused when sent
+
+`basic_publish` raises `ValueError` for headers nested deeper than pika accepts when receiving, before anything is written. Assigning such a table, or one with an unsupported value, to the connection parameters' `client_properties` now raises on assignment instead of losing the stream during the handshake (#1892).
+
 ## Upgrading to 1.5.1
 
 Five changes are worth reading before you upgrade.
@@ -130,6 +156,36 @@ Two properties of the generated code account for it. Every generated constructor
 The errors are accurate and the annotations are an improvement, so nothing here should be reverted. The FAQ covers the narrowing idioms: https://pika.github.io/pika/latest/faq/
 
 `pyright` users see little change, since it reported most of these already.
+
+## [1.5.2](https://github.com/pika/pika/tree/1.5.2) (2026-12-15)
+
+[Full Changelog](https://github.com/pika/pika/compare/1.5.1...1.5.2)
+
+**Implemented enhancements:**
+
+- Run macOS tests weekly and type-check kqueue on Linux [\#1922](https://github.com/pika/pika/pull/1922) ([lukebakken](https://github.com/lukebakken))
+- Run macOS CI weekly instead of on every change [\#1921](https://github.com/pika/pika/issues/1921)
+- Enforce max field-table nesting depth during encoding [\#1892](https://github.com/pika/pika/pull/1892) ([ewwhardik](https://github.com/ewwhardik))
+- Refuse to encode field tables nested deeper than pika will decode [\#1887](https://github.com/pika/pika/issues/1887)
+
+**Fixed bugs:**
+
+- Raise from `basic_get` on a channel that is not open [\#1919](https://github.com/pika/pika/pull/1919) ([lukebakken](https://github.com/lukebakken))
+- `Channel.basic_get` on a closed channel sends on the old number instead of raising [\#1918](https://github.com/pika/pika/issues/1918)
+- Keep encode errors' text bounded and free of other headers [\#1915](https://github.com/pika/pika/pull/1915) ([lukebakken](https://github.com/lukebakken))
+- `UnencodableLongError` repr fails for a huge int and wedges the connection [\#1910](https://github.com/pika/pika/issues/1910)
+- An unsupported header value puts earlier headers in the exception text [\#1909](https://github.com/pika/pika/issues/1909)
+- Reject NaN timeouts in `Parameters` and the select `IOLoop` [\#1896](https://github.com/pika/pika/pull/1896) ([marco8154](https://github.com/marco8154))
+- Reject an out-of-range `Decimal` before expanding its exponent [\#1895](https://github.com/pika/pika/pull/1895) ([marco8154](https://github.com/marco8154))
+- Apply the `channel_max` limit to explicit channel numbers [\#1894](https://github.com/pika/pika/pull/1894) ([youdie006](https://github.com/youdie006))
+- Report a failure pika raises while connecting as `StreamLostError`, not a probable auth or protocol error [\#1893](https://github.com/pika/pika/pull/1893) ([ewwhardik](https://github.com/ewwhardik))
+- Validate exchange names in `exchange_delete`, `exchange_unbind` and `queue_unbind` [\#1891](https://github.com/pika/pika/pull/1891) ([dylanpulver](https://github.com/dylanpulver))
+- Return `NotImplemented` from `AMQPObject.__eq__` for other types [\#1889](https://github.com/pika/pika/pull/1889) ([kevincommits](https://github.com/kevincommits))
+- An over-nested `Connection.Start` is reported as an incompatible protocol version [\#1886](https://github.com/pika/pika/issues/1886)
+
+**Merged pull requests:**
+
+- build\(deps\): bump the github-actions group across 1 directory with 3 updates [\#1888](https://github.com/pika/pika/pull/1888) ([dependabot[bot]](https://github.com/apps/dependabot))
 
 ## [1.5.1](https://github.com/pika/pika/tree/1.5.1) (2026-12-02)
 
