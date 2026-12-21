@@ -2048,6 +2048,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#pika.exceptions.UnencodableIntegerError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;UnencodableIntegerError
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#pika.exceptions.UnencodableLongError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4305,6 +4316,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#pika.exceptions.UnencodableIntegerError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;UnencodableIntegerError
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#pika.exceptions.UnencodableLongError" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -6508,13 +6530,13 @@ replaced. NEW in v1.0.0</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-507"><span class="linenos" data-linenos="507 "></span><span class="k">class</span><span class="w"> </span><span class="nc">DuplicateGetOkCallback</span><span class="p">(</span><span class="n">ChannelError</span><span class="p">):</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-508"><span class="linenos" data-linenos="508 "></span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-509"><span class="linenos" data-linenos="509 "></span>    <span class="nd">@override</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-510"><span class="linenos" data-linenos="510 "></span>    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-511"><span class="linenos" data-linenos="511 "></span>        <span class="k">return</span> <span class="p">(</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-512"><span class="linenos" data-linenos="512 "></span>            <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: basic_get can only be called again after the callback for '</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-513"><span class="linenos" data-linenos="513 "></span>            <span class="s1">'the previous basic_get is executed'</span><span class="p">)</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-518"><span class="linenos" data-linenos="518 "></span><span class="k">class</span><span class="w"> </span><span class="nc">DuplicateGetOkCallback</span><span class="p">(</span><span class="n">ChannelError</span><span class="p">):</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-519"><span class="linenos" data-linenos="519 "></span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-520"><span class="linenos" data-linenos="520 "></span>    <span class="nd">@override</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-521"><span class="linenos" data-linenos="521 "></span>    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-522"><span class="linenos" data-linenos="522 "></span>        <span class="k">return</span> <span class="p">(</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-523"><span class="linenos" data-linenos="523 "></span>            <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: basic_get can only be called again after the callback for '</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback--source--__span-0-524"><span class="linenos" data-linenos="524 "></span>            <span class="s1">'the previous basic_get is executed'</span><span class="p">)</span>
 </span></code></pre></div>
               </details>
 
@@ -6547,11 +6569,11 @@ replaced. NEW in v1.0.0</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>pika/exceptions.py</code></summary>
-              <div class="highlight"><pre><span></span><code><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-509"><span class="linenos" data-linenos="509 "></span><span class="nd">@override</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-510"><span class="linenos" data-linenos="510 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-511"><span class="linenos" data-linenos="511 "></span>    <span class="k">return</span> <span class="p">(</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-512"><span class="linenos" data-linenos="512 "></span>        <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: basic_get can only be called again after the callback for '</span>
-</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-513"><span class="linenos" data-linenos="513 "></span>        <span class="s1">'the previous basic_get is executed'</span><span class="p">)</span>
+              <div class="highlight"><pre><span></span><code><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-520"><span class="linenos" data-linenos="520 "></span><span class="nd">@override</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-521"><span class="linenos" data-linenos="521 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-522"><span class="linenos" data-linenos="522 "></span>    <span class="k">return</span> <span class="p">(</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-523"><span class="linenos" data-linenos="523 "></span>        <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: basic_get can only be called again after the callback for '</span>
+</span><span id="pika.exceptions.DuplicateGetOkCallback.__repr__--source--__span-0-524"><span class="linenos" data-linenos="524 "></span>        <span class="s1">'the previous basic_get is executed'</span><span class="p">)</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -7941,8 +7963,8 @@ annotations</code> or a quoted annotation makes usable.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.ShortStringTooLong--source--__span-0-483"><span class="linenos" data-linenos="483 "></span><span class="k">class</span><span class="w"> </span><span class="nc">ShortStringTooLong</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
-</span><span id="pika.exceptions.ShortStringTooLong--source--__span-0-484"><span class="linenos" data-linenos="484 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">'AMQP Short String can contain up to 255 bytes'</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.ShortStringTooLong--source--__span-0-488"><span class="linenos" data-linenos="488 "></span><span class="k">class</span><span class="w"> </span><span class="nc">ShortStringTooLong</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
+</span><span id="pika.exceptions.ShortStringTooLong--source--__span-0-489"><span class="linenos" data-linenos="489 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">'AMQP Short String can contain up to 255 bytes'</span>
 </span></code></pre></div>
               </details>
 
@@ -8047,8 +8069,8 @@ annotations</code> or a quoted annotation makes usable.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableDecimalError--source--__span-0-487"><span class="linenos" data-linenos="487 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableDecimalError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
-</span><span id="pika.exceptions.UnencodableDecimalError--source--__span-0-488"><span class="linenos" data-linenos="488 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">'decimal.Decimal value has no AMQP decimal representation'</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableDecimalError--source--__span-0-492"><span class="linenos" data-linenos="492 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableDecimalError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
+</span><span id="pika.exceptions.UnencodableDecimalError--source--__span-0-493"><span class="linenos" data-linenos="493 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">'decimal.Decimal value has no AMQP decimal representation'</span>
 </span></code></pre></div>
               </details>
 
@@ -8099,8 +8121,62 @@ annotations</code> or a quoted annotation makes usable.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableFloatError--source--__span-0-491"><span class="linenos" data-linenos="491 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableFloatError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
-</span><span id="pika.exceptions.UnencodableFloatError--source--__span-0-492"><span class="linenos" data-linenos="492 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">'float value is not finite, which RabbitMQ cannot decode'</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableFloatError--source--__span-0-496"><span class="linenos" data-linenos="496 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableFloatError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
+</span><span id="pika.exceptions.UnencodableFloatError--source--__span-0-497"><span class="linenos" data-linenos="497 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="pika.exceptions.UnencodableFloatError--source--__span-0-498"><span class="linenos" data-linenos="498 "></span>        <span class="s1">'float value is not finite, which RabbitMQ cannot decode, or is a pika.data.Float '</span>
+</span><span id="pika.exceptions.UnencodableFloatError--source--__span-0-499"><span class="linenos" data-linenos="499 "></span>        <span class="s1">'beyond single precision'</span><span class="p">)</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pika.exceptions.UnencodableIntegerError" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">UnencodableIntegerError</span>
+
+
+<a href="#pika.exceptions.UnencodableIntegerError" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;_UnencodableValueError&lt;/span&gt; (&lt;code&gt;pika.exceptions._UnencodableValueError&lt;/code&gt;)" href="#pika.exceptions._UnencodableValueError">_UnencodableValueError</a></code></p>
+
+
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/exceptions.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableIntegerError--source--__span-0-502"><span class="linenos" data-linenos="502 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableIntegerError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
+</span><span id="pika.exceptions.UnencodableIntegerError--source--__span-0-503"><span class="linenos" data-linenos="503 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">'integer value is outside the range of its AMQP field-table type'</span>
 </span></code></pre></div>
               </details>
 
@@ -8138,7 +8214,7 @@ annotations</code> or a quoted annotation makes usable.</p>
 
     <div class="doc doc-contents ">
             <p class="doc doc-class-bases">
-              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;_UnencodableValueError&lt;/span&gt; (&lt;code&gt;pika.exceptions._UnencodableValueError&lt;/code&gt;)" href="#pika.exceptions._UnencodableValueError">_UnencodableValueError</a></code></p>
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UnencodableIntegerError&lt;/span&gt; (&lt;code&gt;pika.exceptions.UnencodableIntegerError&lt;/code&gt;)" href="#pika.exceptions.UnencodableIntegerError">UnencodableIntegerError</a></code></p>
 
 
 
@@ -8151,10 +8227,10 @@ annotations</code> or a quoted annotation makes usable.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableLongError--source--__span-0-495"><span class="linenos" data-linenos="495 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableLongError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
-</span><span id="pika.exceptions.UnencodableLongError--source--__span-0-496"><span class="linenos" data-linenos="496 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="pika.exceptions.UnencodableLongError--source--__span-0-497"><span class="linenos" data-linenos="497 "></span>        <span class="s1">'integer value has no AMQP field-table representation (outside signed 64-bit)'</span>
-</span><span id="pika.exceptions.UnencodableLongError--source--__span-0-498"><span class="linenos" data-linenos="498 "></span>    <span class="p">)</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableLongError--source--__span-0-506"><span class="linenos" data-linenos="506 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableLongError</span><span class="p">(</span><span class="n">UnencodableIntegerError</span><span class="p">):</span>
+</span><span id="pika.exceptions.UnencodableLongError--source--__span-0-507"><span class="linenos" data-linenos="507 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="pika.exceptions.UnencodableLongError--source--__span-0-508"><span class="linenos" data-linenos="508 "></span>        <span class="s1">'integer value has no AMQP field-table representation (outside signed 64-bit)'</span>
+</span><span id="pika.exceptions.UnencodableLongError--source--__span-0-509"><span class="linenos" data-linenos="509 "></span>    <span class="p">)</span>
 </span></code></pre></div>
               </details>
 
@@ -8205,10 +8281,10 @@ annotations</code> or a quoted annotation makes usable.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-501"><span class="linenos" data-linenos="501 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableTimestampError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
-</span><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-502"><span class="linenos" data-linenos="502 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="p">(</span>
-</span><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-503"><span class="linenos" data-linenos="503 "></span>        <span class="s1">'datetime value has no AMQP timestamp representation (before the Unix epoch)'</span>
-</span><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-504"><span class="linenos" data-linenos="504 "></span>    <span class="p">)</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-512"><span class="linenos" data-linenos="512 "></span><span class="k">class</span><span class="w"> </span><span class="nc">UnencodableTimestampError</span><span class="p">(</span><span class="n">_UnencodableValueError</span><span class="p">):</span>
+</span><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-513"><span class="linenos" data-linenos="513 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="p">(</span>
+</span><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-514"><span class="linenos" data-linenos="514 "></span>        <span class="s1">'datetime value has no AMQP timestamp representation (before the Unix epoch)'</span>
+</span><span id="pika.exceptions.UnencodableTimestampError--source--__span-0-515"><span class="linenos" data-linenos="515 "></span>    <span class="p">)</span>
 </span></code></pre></div>
               </details>
 
@@ -8704,20 +8780,20 @@ the connection down, so applications catching connection loss by base class see 
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/exceptions.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.exceptions._UnencodableValueError--source--__span-0-467"><span class="linenos" data-linenos="467 "></span><span class="k">class</span><span class="w"> </span><span class="nc">_UnencodableValueError</span><span class="p">(</span><span class="n">AMQPError</span><span class="p">):</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-468"><span class="linenos" data-linenos="468 "></span><span class="w">    </span><span class="sd">"""An error about one value that cannot be encoded; its text bounds the value."""</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-469"><span class="linenos" data-linenos="469 "></span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-470"><span class="linenos" data-linenos="470 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">''</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-471"><span class="linenos" data-linenos="471 "></span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-472"><span class="linenos" data-linenos="472 "></span>    <span class="nd">@override</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-473"><span class="linenos" data-linenos="473 "></span>    <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-474"><span class="linenos" data-linenos="474 "></span>        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">:</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-475"><span class="linenos" data-linenos="475 "></span>            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-476"><span class="linenos" data-linenos="476 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="n">_bounded_value</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="si">}</span><span class="s1">'</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-477"><span class="linenos" data-linenos="477 "></span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-478"><span class="linenos" data-linenos="478 "></span>    <span class="nd">@override</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-479"><span class="linenos" data-linenos="479 "></span>    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-480"><span class="linenos" data-linenos="480 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="bp">self</span><span class="si">}</span><span class="s1">'</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.exceptions._UnencodableValueError--source--__span-0-472"><span class="linenos" data-linenos="472 "></span><span class="k">class</span><span class="w"> </span><span class="nc">_UnencodableValueError</span><span class="p">(</span><span class="n">AMQPError</span><span class="p">):</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-473"><span class="linenos" data-linenos="473 "></span><span class="w">    </span><span class="sd">"""An error about one value that cannot be encoded; its text bounds the value."""</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-474"><span class="linenos" data-linenos="474 "></span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-475"><span class="linenos" data-linenos="475 "></span>    <span class="n">_DESCRIPTION</span> <span class="o">=</span> <span class="s1">''</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-476"><span class="linenos" data-linenos="476 "></span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-477"><span class="linenos" data-linenos="477 "></span>    <span class="nd">@override</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-478"><span class="linenos" data-linenos="478 "></span>    <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-479"><span class="linenos" data-linenos="479 "></span>        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">:</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-480"><span class="linenos" data-linenos="480 "></span>            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-481"><span class="linenos" data-linenos="481 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="n">_bounded_value</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="si">}</span><span class="s1">'</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-482"><span class="linenos" data-linenos="482 "></span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-483"><span class="linenos" data-linenos="483 "></span>    <span class="nd">@override</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-484"><span class="linenos" data-linenos="484 "></span>    <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pika.exceptions._UnencodableValueError--source--__span-0-485"><span class="linenos" data-linenos="485 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="bp">self</span><span class="si">}</span><span class="s1">'</span>
 </span></code></pre></div>
               </details>
 
@@ -8750,9 +8826,9 @@ the connection down, so applications catching connection loss by base class see 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>pika/exceptions.py</code></summary>
-              <div class="highlight"><pre><span></span><code><span id="pika.exceptions._UnencodableValueError.__repr__--source--__span-0-478"><span class="linenos" data-linenos="478 "></span><span class="nd">@override</span>
-</span><span id="pika.exceptions._UnencodableValueError.__repr__--source--__span-0-479"><span class="linenos" data-linenos="479 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="pika.exceptions._UnencodableValueError.__repr__--source--__span-0-480"><span class="linenos" data-linenos="480 "></span>    <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="bp">self</span><span class="si">}</span><span class="s1">'</span>
+              <div class="highlight"><pre><span></span><code><span id="pika.exceptions._UnencodableValueError.__repr__--source--__span-0-483"><span class="linenos" data-linenos="483 "></span><span class="nd">@override</span>
+</span><span id="pika.exceptions._UnencodableValueError.__repr__--source--__span-0-484"><span class="linenos" data-linenos="484 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pika.exceptions._UnencodableValueError.__repr__--source--__span-0-485"><span class="linenos" data-linenos="485 "></span>    <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="bp">self</span><span class="si">}</span><span class="s1">'</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -8775,11 +8851,11 @@ the connection down, so applications catching connection loss by base class see 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>pika/exceptions.py</code></summary>
-              <div class="highlight"><pre><span></span><code><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-472"><span class="linenos" data-linenos="472 "></span><span class="nd">@override</span>
-</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-473"><span class="linenos" data-linenos="473 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-474"><span class="linenos" data-linenos="474 "></span>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">:</span>
-</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-475"><span class="linenos" data-linenos="475 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span>
-</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-476"><span class="linenos" data-linenos="476 "></span>    <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="n">_bounded_value</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="si">}</span><span class="s1">'</span>
+              <div class="highlight"><pre><span></span><code><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-477"><span class="linenos" data-linenos="477 "></span><span class="nd">@override</span>
+</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-478"><span class="linenos" data-linenos="478 "></span><span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-479"><span class="linenos" data-linenos="479 "></span>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">:</span>
+</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-480"><span class="linenos" data-linenos="480 "></span>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span>
+</span><span id="pika.exceptions._UnencodableValueError.__str__--source--__span-0-481"><span class="linenos" data-linenos="481 "></span>    <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_DESCRIPTION</span><span class="si">}</span><span class="s1">: </span><span class="si">{</span><span class="n">_bounded_value</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="si">}</span><span class="s1">'</span>
 </span></code></pre></div>
             </details>
     </div>
@@ -8810,7 +8886,8 @@ the connection down, so applications catching connection loss by base class see 
 
         <p>Return <code>str(value)</code>, cut after 300 characters with an ellipsis.</p>
 <p>An int is never cut: one of more than 300 digits is given as its size in bits, and a value
-too large to print at all by its type.</p>
+too large to print at all by its type. An int subclass, such as a <code>pika.data</code> marker, is given
+with its type name, as <code>ShortInt(40000)</code>.</p>
 
 
             <details class="mkdocstrings-source">
@@ -8820,19 +8897,24 @@ too large to print at all by its type.</p>
 </span><span id="pika.exceptions._bounded_value--source--__span-0-449"><span class="linenos" data-linenos="449 "></span><span class="sd">    Return `str(value)`, cut after 300 characters with an ellipsis.</span>
 </span><span id="pika.exceptions._bounded_value--source--__span-0-450"><span class="linenos" data-linenos="450 "></span>
 </span><span id="pika.exceptions._bounded_value--source--__span-0-451"><span class="linenos" data-linenos="451 "></span><span class="sd">    An int is never cut: one of more than 300 digits is given as its size in bits, and a value</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-452"><span class="linenos" data-linenos="452 "></span><span class="sd">    too large to print at all by its type.</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-453"><span class="linenos" data-linenos="453 "></span><span class="sd">    """</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-454"><span class="linenos" data-linenos="454 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-455"><span class="linenos" data-linenos="455 "></span>        <span class="c1"># str() of an int past 4300 digits raises (#1910).</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-456"><span class="linenos" data-linenos="456 "></span>        <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">_BOUNDED_INT</span><span class="p">:</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-457"><span class="linenos" data-linenos="457 "></span>            <span class="k">return</span> <span class="sa">f</span><span class="s1">'an int of </span><span class="si">{</span><span class="n">value</span><span class="o">.</span><span class="n">bit_length</span><span class="p">()</span><span class="si">}</span><span class="s1"> bits'</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-458"><span class="linenos" data-linenos="458 "></span>        <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-459"><span class="linenos" data-linenos="459 "></span>    <span class="k">try</span><span class="p">:</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-460"><span class="linenos" data-linenos="460 "></span>        <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-461"><span class="linenos" data-linenos="461 "></span>    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-462"><span class="linenos" data-linenos="462 "></span>        <span class="c1"># Under _pydecimal, str() of a Decimal with a huge exponent hits the same limit.</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-463"><span class="linenos" data-linenos="463 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'a </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1"> too large to print'</span>
-</span><span id="pika.exceptions._bounded_value--source--__span-0-464"><span class="linenos" data-linenos="464 "></span>    <span class="k">return</span> <span class="n">text</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">300</span> <span class="k">else</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">text</span><span class="p">[:</span><span class="mi">300</span><span class="p">]</span><span class="si">}</span><span class="s1">...'</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-452"><span class="linenos" data-linenos="452 "></span><span class="sd">    too large to print at all by its type. An int subclass, such as a `pika.data` marker, is given</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-453"><span class="linenos" data-linenos="453 "></span><span class="sd">    with its type name, as `ShortInt(40000)`.</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-454"><span class="linenos" data-linenos="454 "></span><span class="sd">    """</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-455"><span class="linenos" data-linenos="455 "></span>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-456"><span class="linenos" data-linenos="456 "></span>        <span class="c1"># str() of an int past 4300 digits raises (#1910).</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-457"><span class="linenos" data-linenos="457 "></span>        <span class="n">name</span> <span class="o">=</span> <span class="s1">'int'</span> <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">int</span> <span class="k">else</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-458"><span class="linenos" data-linenos="458 "></span>        <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">_BOUNDED_INT</span><span class="p">:</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-459"><span class="linenos" data-linenos="459 "></span>            <span class="k">return</span> <span class="sa">f</span><span class="s1">'an </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s1"> of </span><span class="si">{</span><span class="n">value</span><span class="o">.</span><span class="n">bit_length</span><span class="p">()</span><span class="si">}</span><span class="s1"> bits'</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-460"><span class="linenos" data-linenos="460 "></span>        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="ow">is</span> <span class="nb">int</span><span class="p">:</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-461"><span class="linenos" data-linenos="461 "></span>            <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-462"><span class="linenos" data-linenos="462 "></span>        <span class="c1"># `int.__index__` reads the stored value, which a subclass's `__int__` cannot change.</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-463"><span class="linenos" data-linenos="463 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s1">(</span><span class="si">{</span><span class="nb">int</span><span class="o">.</span><span class="fm">__index__</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s1">)'</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-464"><span class="linenos" data-linenos="464 "></span>    <span class="k">try</span><span class="p">:</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-465"><span class="linenos" data-linenos="465 "></span>        <span class="n">text</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-466"><span class="linenos" data-linenos="466 "></span>    <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-467"><span class="linenos" data-linenos="467 "></span>        <span class="c1"># Under _pydecimal, str() of a Decimal with a huge exponent hits the same limit.</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-468"><span class="linenos" data-linenos="468 "></span>        <span class="k">return</span> <span class="sa">f</span><span class="s1">'a </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s1"> too large to print'</span>
+</span><span id="pika.exceptions._bounded_value--source--__span-0-469"><span class="linenos" data-linenos="469 "></span>    <span class="k">return</span> <span class="n">text</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">300</span> <span class="k">else</span> <span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">text</span><span class="p">[:</span><span class="mi">300</span><span class="p">]</span><span class="si">}</span><span class="s1">...'</span>
 </span></code></pre></div>
             </details>
     </div>

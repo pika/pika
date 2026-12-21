@@ -1056,10 +1056,98 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#consumer-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consumer compatibility
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pika.data.LongLong" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LongLong
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortShortInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortShortInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortShortUInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortShortUInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortUInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortUInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.LongUInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LongUInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.Float" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Float
       
     </span>
   </a>
@@ -2060,10 +2148,98 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#consumer-compatibility" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Consumer compatibility
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#types" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Types
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#pika.data.LongLong" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LongLong
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortShortInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortShortInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortShortUInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortShortUInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.ShortUInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ShortUInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.LongUInt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;LongUInt
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pika.data.Float" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Float
       
     </span>
   </a>
@@ -2139,7 +2315,66 @@
 
 
 <h1 id="field-tables">Field Tables<a class="headerlink" href="#field-tables" title="Permanent link">&para;</a></h1>
-<p>Header values and method arguments such as <code>queue_declare(arguments=...)</code> are AMQP field tables. pika chooses each value's field type from its Python type: <code>str</code> is sent as <code>S</code>, <code>bytes</code> as <code>x</code>, <code>bool</code> as <code>t</code>, <code>float</code> as <code>d</code>, <code>int</code> as <code>I</code> or <code>l</code> as described below, <code>decimal.Decimal</code> as <code>D</code>, <code>datetime</code> as <code>T</code>, <code>dict</code> as <code>F</code>, <code>list</code> as <code>A</code> and <code>None</code> as <code>V</code>. Tables and arrays may nest at most 32 levels below the outermost table. pika refuses deeper nesting with <code>ValueError</code> when it encodes a value, and rejects it when it receives one. Import the 64-bit marker type as <code>pika.data.LongLong</code>.</p>
+<p>Header values and method arguments such as <code>queue_declare(arguments=...)</code> are AMQP field tables. pika chooses each value's field type from its Python type: <code>str</code> is sent as <code>S</code>, <code>bytes</code> as <code>x</code>, <code>bool</code> as <code>t</code>, <code>float</code> as <code>d</code>, <code>int</code> as <code>I</code> or <code>l</code> as described below, <code>decimal.Decimal</code> as <code>D</code>, <code>datetime</code> as <code>T</code>, <code>dict</code> as <code>F</code>, <code>list</code> as <code>A</code> and <code>None</code> as <code>V</code>. The marker types below, imported from <code>pika.data</code>, override that for one value with the tag named in each entry. A subclass of a marker keeps the marker's tag, and any other <code>int</code> or <code>float</code> subclass, such as an <code>IntEnum</code> member, is sent like a plain one. Received integer and floating-point fields decode as a plain <code>int</code> or <code>float</code>, except <code>l</code> and <code>L</code>, which decode as <code>LongLong</code>. Tables and arrays may nest at most 32 levels below the outermost table. pika refuses deeper nesting with <code>ValueError</code> when it encodes a value, and rejects it when it receives one.</p>
+<h2 id="consumer-compatibility">Consumer compatibility<a class="headerlink" href="#consumer-compatibility" title="Permanent link">&para;</a></h2>
+<p>RabbitMQ accepts every marker tag, and the current Java, .NET, Go and pika releases read them all. Older releases either close the connection on a tag they cannot read or misread its value without an error, so check what the consumers run before sending a marker. Each cell gives the first release that reads the tag correctly:</p>
+<table>
+<thead>
+<tr>
+<th>Tag</th>
+<th>Java</th>
+<th>.NET</th>
+<th>Go (amqp091-go)</th>
+<th>pika</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>b</code></td>
+<td>all</td>
+<td>3.3.0; earlier read it as unsigned</td>
+<td>1.3.0; earlier read it as unsigned</td>
+<td>1.4.0; earlier read it as unsigned</td>
+</tr>
+<tr>
+<td><code>B</code></td>
+<td>5.14.0; earlier close</td>
+<td>5.1.1; earlier close</td>
+<td>1.3.0; earlier close</td>
+<td>1.4.0; earlier read it as signed</td>
+</tr>
+<tr>
+<td><code>s</code></td>
+<td>all</td>
+<td>all</td>
+<td>all</td>
+<td>1.1.0; earlier misread the rest of the table</td>
+</tr>
+<tr>
+<td><code>u</code></td>
+<td>5.12.0; earlier close</td>
+<td>6.5.0; earlier close</td>
+<td>1.11.0; earlier close</td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>i</code></td>
+<td>5.12.0; earlier close</td>
+<td>5.1.1; earlier close</td>
+<td>1.11.0; earlier close</td>
+<td>all</td>
+</tr>
+<tr>
+<td><code>f</code></td>
+<td>all</td>
+<td>all</td>
+<td>all</td>
+<td>1.5.0; earlier truncate it to an integer</td>
+</tr>
+</tbody>
+</table>
+<p><code>streadway/amqp</code> reads these tags as amqp091-go releases before 1.3.0 do. When a consumer closes its connection on a message it received with manual acknowledgement, the broker requeues the message and the next consumer that cannot read it fails the same way; with automatic acknowledgement the message is lost. <code>ShortInt</code> is sent as <code>s</code> rather than the specification's <code>U</code>, because RabbitMQ refuses <code>U</code> by closing the connection.</p>
+<h2 id="types">Types<a class="headerlink" href="#types" title="Permanent link">&para;</a></h2>
 
 
 <div class="doc doc-object doc-class">
@@ -2176,20 +2411,407 @@ Arithmetic on a <code>LongLong</code> returns a plain <code>int</code>, and a se
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>pika/data.py</code></summary>
-                <div class="highlight"><pre><span></span><code><span id="pika.data.LongLong--source--__span-0-68"><span class="linenos" data-linenos="68 "></span><span class="k">class</span><span class="w"> </span><span class="nc">LongLong</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
-</span><span id="pika.data.LongLong--source--__span-0-69"><span class="linenos" data-linenos="69 "></span><span class="w">    </span><span class="sd">"""</span>
-</span><span id="pika.data.LongLong--source--__span-0-70"><span class="linenos" data-linenos="70 "></span><span class="sd">    An `int` that is sent as a signed 64-bit `l` field-table value, whatever its magnitude.</span>
-</span><span id="pika.data.LongLong--source--__span-0-71"><span class="linenos" data-linenos="71 "></span>
-</span><span id="pika.data.LongLong--source--__span-0-72"><span class="linenos" data-linenos="72 "></span><span class="sd">    A plain `int` is sent as `I` when it fits a signed 32 bits and as `l` otherwise. `l` is how Java</span>
-</span><span id="pika.data.LongLong--source--__span-0-73"><span class="linenos" data-linenos="73 "></span><span class="sd">    sends a `Long`, .NET a `long` and Go an `int64`, and what each decodes `l` into. Values decoded</span>
-</span><span id="pika.data.LongLong--source--__span-0-74"><span class="linenos" data-linenos="74 "></span><span class="sd">    from `l` or `L` fields are `LongLong`, so a received header is sent on with the same type.</span>
-</span><span id="pika.data.LongLong--source--__span-0-75"><span class="linenos" data-linenos="75 "></span><span class="sd">    Arithmetic on a `LongLong` returns a plain `int`, and a serializer that accepts only an exact</span>
-</span><span id="pika.data.LongLong--source--__span-0-76"><span class="linenos" data-linenos="76 "></span><span class="sd">    `int`, such as `yaml.safe_dump`, needs `int(value)`.</span>
-</span><span id="pika.data.LongLong--source--__span-0-77"><span class="linenos" data-linenos="77 "></span>
-</span><span id="pika.data.LongLong--source--__span-0-78"><span class="linenos" data-linenos="78 "></span><span class="sd">    Encoding a value outside signed 64-bit raises `pika.exceptions.UnencodableLongError`.</span>
-</span><span id="pika.data.LongLong--source--__span-0-79"><span class="linenos" data-linenos="79 "></span><span class="sd">    """</span>
-</span><span id="pika.data.LongLong--source--__span-0-80"><span class="linenos" data-linenos="80 "></span>
-</span><span id="pika.data.LongLong--source--__span-0-81"><span class="linenos" data-linenos="81 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.LongLong--source--__span-0-72"><span class="linenos" data-linenos="72 "></span><span class="k">class</span><span class="w"> </span><span class="nc">LongLong</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.data.LongLong--source--__span-0-73"><span class="linenos" data-linenos="73 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.LongLong--source--__span-0-74"><span class="linenos" data-linenos="74 "></span><span class="sd">    An `int` that is sent as a signed 64-bit `l` field-table value, whatever its magnitude.</span>
+</span><span id="pika.data.LongLong--source--__span-0-75"><span class="linenos" data-linenos="75 "></span>
+</span><span id="pika.data.LongLong--source--__span-0-76"><span class="linenos" data-linenos="76 "></span><span class="sd">    A plain `int` is sent as `I` when it fits a signed 32 bits and as `l` otherwise. `l` is how Java</span>
+</span><span id="pika.data.LongLong--source--__span-0-77"><span class="linenos" data-linenos="77 "></span><span class="sd">    sends a `Long`, .NET a `long` and Go an `int64`, and what each decodes `l` into. Values decoded</span>
+</span><span id="pika.data.LongLong--source--__span-0-78"><span class="linenos" data-linenos="78 "></span><span class="sd">    from `l` or `L` fields are `LongLong`, so a received header is sent on with the same type.</span>
+</span><span id="pika.data.LongLong--source--__span-0-79"><span class="linenos" data-linenos="79 "></span><span class="sd">    Arithmetic on a `LongLong` returns a plain `int`, and a serializer that accepts only an exact</span>
+</span><span id="pika.data.LongLong--source--__span-0-80"><span class="linenos" data-linenos="80 "></span><span class="sd">    `int`, such as `yaml.safe_dump`, needs `int(value)`.</span>
+</span><span id="pika.data.LongLong--source--__span-0-81"><span class="linenos" data-linenos="81 "></span>
+</span><span id="pika.data.LongLong--source--__span-0-82"><span class="linenos" data-linenos="82 "></span><span class="sd">    Encoding a value outside signed 64-bit raises `pika.exceptions.UnencodableLongError`.</span>
+</span><span id="pika.data.LongLong--source--__span-0-83"><span class="linenos" data-linenos="83 "></span><span class="sd">    """</span>
+</span><span id="pika.data.LongLong--source--__span-0-84"><span class="linenos" data-linenos="84 "></span>
+</span><span id="pika.data.LongLong--source--__span-0-85"><span class="linenos" data-linenos="85 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="pika.data.ShortShortInt" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">ShortShortInt</span>
+
+
+<a href="#pika.data.ShortShortInt" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="int">int</span></code></p>
+
+
+
+        <p>An <code>int</code> that is sent as a signed 8-bit <code>b</code> field-table value.</p>
+<p>pika decodes <code>b</code> as a plain <code>int</code>, and arithmetic on a <code>ShortShortInt</code> returns one.</p>
+<p>Encoding a value outside -128 to 127 raises <code>pika.exceptions.UnencodableIntegerError</code>.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/data.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.ShortShortInt--source--__span-0-88"><span class="linenos" data-linenos="88 "></span><span class="k">class</span><span class="w"> </span><span class="nc">ShortShortInt</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-89"><span class="linenos" data-linenos="89 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-90"><span class="linenos" data-linenos="90 "></span><span class="sd">    An `int` that is sent as a signed 8-bit `b` field-table value.</span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-91"><span class="linenos" data-linenos="91 "></span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-92"><span class="linenos" data-linenos="92 "></span><span class="sd">    pika decodes `b` as a plain `int`, and arithmetic on a `ShortShortInt` returns one.</span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-93"><span class="linenos" data-linenos="93 "></span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-94"><span class="linenos" data-linenos="94 "></span><span class="sd">    Encoding a value outside -128 to 127 raises `pika.exceptions.UnencodableIntegerError`.</span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-95"><span class="linenos" data-linenos="95 "></span><span class="sd">    """</span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-96"><span class="linenos" data-linenos="96 "></span>
+</span><span id="pika.data.ShortShortInt--source--__span-0-97"><span class="linenos" data-linenos="97 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="pika.data.ShortShortUInt" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">ShortShortUInt</span>
+
+
+<a href="#pika.data.ShortShortUInt" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="int">int</span></code></p>
+
+
+
+        <p>An <code>int</code> that is sent as an unsigned 8-bit <code>B</code> field-table value.</p>
+<p>pika decodes <code>B</code> as a plain <code>int</code>, and arithmetic on a <code>ShortShortUInt</code> returns one.</p>
+<p>Encoding a value outside 0 to 255 raises <code>pika.exceptions.UnencodableIntegerError</code>.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/data.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.ShortShortUInt--source--__span-0-100"><span class="linenos" data-linenos="100 "></span><span class="k">class</span><span class="w"> </span><span class="nc">ShortShortUInt</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-101"><span class="linenos" data-linenos="101 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-102"><span class="linenos" data-linenos="102 "></span><span class="sd">    An `int` that is sent as an unsigned 8-bit `B` field-table value.</span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-103"><span class="linenos" data-linenos="103 "></span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-104"><span class="linenos" data-linenos="104 "></span><span class="sd">    pika decodes `B` as a plain `int`, and arithmetic on a `ShortShortUInt` returns one.</span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-105"><span class="linenos" data-linenos="105 "></span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-106"><span class="linenos" data-linenos="106 "></span><span class="sd">    Encoding a value outside 0 to 255 raises `pika.exceptions.UnencodableIntegerError`.</span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-107"><span class="linenos" data-linenos="107 "></span><span class="sd">    """</span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-108"><span class="linenos" data-linenos="108 "></span>
+</span><span id="pika.data.ShortShortUInt--source--__span-0-109"><span class="linenos" data-linenos="109 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="pika.data.ShortInt" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">ShortInt</span>
+
+
+<a href="#pika.data.ShortInt" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="int">int</span></code></p>
+
+
+
+        <p>An <code>int</code> that is sent as a signed 16-bit <code>s</code> field-table value, the tag RabbitMQ writes.</p>
+<p>pika decodes <code>s</code> and the specification's <code>U</code>, which RabbitMQ refuses, as a plain <code>int</code>, and
+arithmetic on a <code>ShortInt</code> returns one. Encoding a value outside -32768 to 32767 raises
+<code>pika.exceptions.UnencodableIntegerError</code>.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/data.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.ShortInt--source--__span-0-112"><span class="linenos" data-linenos="112 "></span><span class="k">class</span><span class="w"> </span><span class="nc">ShortInt</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.data.ShortInt--source--__span-0-113"><span class="linenos" data-linenos="113 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.ShortInt--source--__span-0-114"><span class="linenos" data-linenos="114 "></span><span class="sd">    An `int` that is sent as a signed 16-bit `s` field-table value, the tag RabbitMQ writes.</span>
+</span><span id="pika.data.ShortInt--source--__span-0-115"><span class="linenos" data-linenos="115 "></span>
+</span><span id="pika.data.ShortInt--source--__span-0-116"><span class="linenos" data-linenos="116 "></span><span class="sd">    pika decodes `s` and the specification's `U`, which RabbitMQ refuses, as a plain `int`, and</span>
+</span><span id="pika.data.ShortInt--source--__span-0-117"><span class="linenos" data-linenos="117 "></span><span class="sd">    arithmetic on a `ShortInt` returns one. Encoding a value outside -32768 to 32767 raises</span>
+</span><span id="pika.data.ShortInt--source--__span-0-118"><span class="linenos" data-linenos="118 "></span><span class="sd">    `pika.exceptions.UnencodableIntegerError`.</span>
+</span><span id="pika.data.ShortInt--source--__span-0-119"><span class="linenos" data-linenos="119 "></span><span class="sd">    """</span>
+</span><span id="pika.data.ShortInt--source--__span-0-120"><span class="linenos" data-linenos="120 "></span>
+</span><span id="pika.data.ShortInt--source--__span-0-121"><span class="linenos" data-linenos="121 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="pika.data.ShortUInt" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">ShortUInt</span>
+
+
+<a href="#pika.data.ShortUInt" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="int">int</span></code></p>
+
+
+
+        <p>An <code>int</code> that is sent as an unsigned 16-bit <code>u</code> field-table value.</p>
+<p>pika decodes <code>u</code> as a plain <code>int</code>, and arithmetic on a <code>ShortUInt</code> returns one.</p>
+<p>Encoding a value outside 0 to 65535 raises <code>pika.exceptions.UnencodableIntegerError</code>.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/data.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.ShortUInt--source--__span-0-124"><span class="linenos" data-linenos="124 "></span><span class="k">class</span><span class="w"> </span><span class="nc">ShortUInt</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.data.ShortUInt--source--__span-0-125"><span class="linenos" data-linenos="125 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.ShortUInt--source--__span-0-126"><span class="linenos" data-linenos="126 "></span><span class="sd">    An `int` that is sent as an unsigned 16-bit `u` field-table value.</span>
+</span><span id="pika.data.ShortUInt--source--__span-0-127"><span class="linenos" data-linenos="127 "></span>
+</span><span id="pika.data.ShortUInt--source--__span-0-128"><span class="linenos" data-linenos="128 "></span><span class="sd">    pika decodes `u` as a plain `int`, and arithmetic on a `ShortUInt` returns one.</span>
+</span><span id="pika.data.ShortUInt--source--__span-0-129"><span class="linenos" data-linenos="129 "></span>
+</span><span id="pika.data.ShortUInt--source--__span-0-130"><span class="linenos" data-linenos="130 "></span><span class="sd">    Encoding a value outside 0 to 65535 raises `pika.exceptions.UnencodableIntegerError`.</span>
+</span><span id="pika.data.ShortUInt--source--__span-0-131"><span class="linenos" data-linenos="131 "></span><span class="sd">    """</span>
+</span><span id="pika.data.ShortUInt--source--__span-0-132"><span class="linenos" data-linenos="132 "></span>
+</span><span id="pika.data.ShortUInt--source--__span-0-133"><span class="linenos" data-linenos="133 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="pika.data.LongUInt" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">LongUInt</span>
+
+
+<a href="#pika.data.LongUInt" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="int">int</span></code></p>
+
+
+
+        <p>An <code>int</code> that is sent as an unsigned 32-bit <code>i</code> field-table value.</p>
+<p>pika decodes <code>i</code> as a plain <code>int</code>, and arithmetic on a <code>LongUInt</code> returns one.</p>
+<p>Encoding a value outside 0 to 4294967295 raises <code>pika.exceptions.UnencodableIntegerError</code>.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/data.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.LongUInt--source--__span-0-136"><span class="linenos" data-linenos="136 "></span><span class="k">class</span><span class="w"> </span><span class="nc">LongUInt</span><span class="p">(</span><span class="nb">int</span><span class="p">):</span>
+</span><span id="pika.data.LongUInt--source--__span-0-137"><span class="linenos" data-linenos="137 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.LongUInt--source--__span-0-138"><span class="linenos" data-linenos="138 "></span><span class="sd">    An `int` that is sent as an unsigned 32-bit `i` field-table value.</span>
+</span><span id="pika.data.LongUInt--source--__span-0-139"><span class="linenos" data-linenos="139 "></span>
+</span><span id="pika.data.LongUInt--source--__span-0-140"><span class="linenos" data-linenos="140 "></span><span class="sd">    pika decodes `i` as a plain `int`, and arithmetic on a `LongUInt` returns one.</span>
+</span><span id="pika.data.LongUInt--source--__span-0-141"><span class="linenos" data-linenos="141 "></span>
+</span><span id="pika.data.LongUInt--source--__span-0-142"><span class="linenos" data-linenos="142 "></span><span class="sd">    Encoding a value outside 0 to 4294967295 raises `pika.exceptions.UnencodableIntegerError`.</span>
+</span><span id="pika.data.LongUInt--source--__span-0-143"><span class="linenos" data-linenos="143 "></span><span class="sd">    """</span>
+</span><span id="pika.data.LongUInt--source--__span-0-144"><span class="linenos" data-linenos="144 "></span>
+</span><span id="pika.data.LongUInt--source--__span-0-145"><span class="linenos" data-linenos="145 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
+</span></code></pre></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="pika.data.Float" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">Float</span>
+
+
+<a href="#pika.data.Float" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="float">float</span></code></p>
+
+
+
+        <p>A <code>float</code> that is sent as an IEEE 754 single-precision <code>f</code> field-table value.</p>
+<p>pika decodes <code>f</code> as a plain <code>float</code>, and arithmetic on a <code>Float</code> returns one.</p>
+<p>Encoding a non-finite value, or one that rounds to infinity in single precision, raises
+<code>pika.exceptions.UnencodableFloatError</code>.</p>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>pika/data.py</code></summary>
+                <div class="highlight"><pre><span></span><code><span id="pika.data.Float--source--__span-0-148"><span class="linenos" data-linenos="148 "></span><span class="k">class</span><span class="w"> </span><span class="nc">Float</span><span class="p">(</span><span class="nb">float</span><span class="p">):</span>
+</span><span id="pika.data.Float--source--__span-0-149"><span class="linenos" data-linenos="149 "></span><span class="w">    </span><span class="sd">"""</span>
+</span><span id="pika.data.Float--source--__span-0-150"><span class="linenos" data-linenos="150 "></span><span class="sd">    A `float` that is sent as an IEEE 754 single-precision `f` field-table value.</span>
+</span><span id="pika.data.Float--source--__span-0-151"><span class="linenos" data-linenos="151 "></span>
+</span><span id="pika.data.Float--source--__span-0-152"><span class="linenos" data-linenos="152 "></span><span class="sd">    pika decodes `f` as a plain `float`, and arithmetic on a `Float` returns one.</span>
+</span><span id="pika.data.Float--source--__span-0-153"><span class="linenos" data-linenos="153 "></span>
+</span><span id="pika.data.Float--source--__span-0-154"><span class="linenos" data-linenos="154 "></span><span class="sd">    Encoding a non-finite value, or one that rounds to infinity in single precision, raises</span>
+</span><span id="pika.data.Float--source--__span-0-155"><span class="linenos" data-linenos="155 "></span><span class="sd">    `pika.exceptions.UnencodableFloatError`.</span>
+</span><span id="pika.data.Float--source--__span-0-156"><span class="linenos" data-linenos="156 "></span><span class="sd">    """</span>
+</span><span id="pika.data.Float--source--__span-0-157"><span class="linenos" data-linenos="157 "></span>
+</span><span id="pika.data.Float--source--__span-0-158"><span class="linenos" data-linenos="158 "></span>    <span class="vm">__slots__</span> <span class="o">=</span> <span class="p">()</span>
 </span></code></pre></div>
               </details>
 

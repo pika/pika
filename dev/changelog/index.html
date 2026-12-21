@@ -1979,6 +1979,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#upgrading-to-160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 1.6.0
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrading-to-152" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2725,6 +2736,17 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading-to-160" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading to 1.6.0
+      
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#upgrading-to-152" class="md-nav__link">
@@ -3474,6 +3496,9 @@
 
 <h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
 <p>Notes for each release are also published on the <a href="https://github.com/pika/pika/releases">GitHub releases page</a>, generated from the pull requests and issues the release contains.</p>
+<h2 id="upgrading-to-160">Upgrading to 1.6.0<a class="headerlink" href="#upgrading-to-160" title="Permanent link">&para;</a></h2>
+<p><code>pika.data</code> has six marker types, <code>ShortShortInt</code>, <code>ShortShortUInt</code>, <code>ShortInt</code>, <code>ShortUInt</code>, <code>LongUInt</code> and <code>Float</code>, that send one field-table value with a narrow integer or float tag (#1830, #1898). Plain values are encoded and received fields decoded as in 1.5.2. Some older Java, .NET, Go and pika releases close the connection on a narrow tag or misread its value, so check the consumers against the <a href="https://pika.github.io/pika/latest/modules/data/#consumer-compatibility">compatibility table</a> before sending a marker.</p>
+<p><code>UnencodableLongError</code> now derives from the new <code>UnencodableIntegerError</code>. These errors name an <code>int</code> subclass by its type in their text, and <code>UnencodableFloatError</code>'s text changed, so update any log filter that matches them.</p>
 <h2 id="upgrading-to-152">Upgrading to 1.5.2<a class="headerlink" href="#upgrading-to-152" title="Permanent link">&para;</a></h2>
 <p>Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.</p>
 <h3 id="a-failure-pika-raises-while-connecting-is-reported-as-streamlosterror">A failure pika raises while connecting is reported as <code>StreamLostError</code><a class="headerlink" href="#a-failure-pika-raises-while-connecting-is-reported-as-streamlosterror" title="Permanent link">&para;</a></h3>
