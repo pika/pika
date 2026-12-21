@@ -341,6 +341,82 @@ class DataTests(unittest.TestCase):
         self.assertRaises(exceptions.UnencodableTimestampError,
                           data.encode_value, [], value)
 
+    def test_encode_timestamp_min_year_aware_before_epoch(self):
+        # Converting this to UTC crosses MINYEAR; it is pre-epoch and must
+        # raise UnencodableTimestampError, not a bare OverflowError.
+        value = datetime.datetime.min.replace(
+            tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
+        self.assertRaises(exceptions.UnencodableTimestampError,
+                          data.encode_value, [], value)
+
+    def test_encode_timestamp_max_year_aware(self):
+        # UTC is 10000-01-01T00:59:59, which fits the u64 field; converting
+        # through utctimetuple() overflowed past MAXYEAR.
+        value = datetime.datetime.max.replace(
+            tzinfo=datetime.timezone(datetime.timedelta(hours=-1)))
+        pieces = []
+        data.encode_value(pieces, value)
+        # 10000-01-01T00:59:59 UTC in POSIX seconds; decoding it back would
+        # overflow datetime, so assert on the packed field.
+        self.assertEqual(b''.join(pieces),
+                         b'T' + (253402304399).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_without_a_utc_offset_treated_as_utc(self):
+
+        class NoOffset(datetime.tzinfo):
+
+            def utcoffset(self, dt):
+                return None
+
+        pieces = []
+        data.encode_value(
+            pieces, datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=NoOffset()))
+        self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_ignores_a_subclass_subtraction(self):
+
+        class Shifted(datetime.datetime):
+
+            def __sub__(self, other):
+                return datetime.timedelta(days=1)
+
+        pieces = []
+        data.encode_value(pieces, Shifted(1970, 1, 1, 0, 0, 1))
+        self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_uses_one_utc_offset_lookup(self):
+
+        class Fickle(datetime.tzinfo):
+            calls = 0
+
+            def utcoffset(self, dt):
+                Fickle.calls += 1
+                if Fickle.calls % 2:
+                    return None
+                return datetime.timedelta(0)
+
+        class Overriding(datetime.datetime):
+
+            def utcoffset(self):
+                return datetime.timedelta(hours=1)
+
+        for value in (datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=Fickle()),
+                      Overriding(1970, 1, 1, 0, 0, 1)):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, value)
+                self.assertEqual(b''.join(pieces),
+                                 b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_naive_treated_as_utc(self):
+        pieces = []
+        data.encode_value(pieces, datetime.datetime(1970, 1, 1, 0, 0, 1))
+        decoded, _ = data.decode_value(b''.join(pieces), 0)
+        self.assertEqual(
+            decoded,
+            datetime.datetime(1970, 1, 1, 0, 0, 1,
+                              tzinfo=datetime.timezone.utc))
+
     def test_decode_raises(self):
         self.assertRaises(exceptions.InvalidFieldTypeException,
                           data.decode_table,

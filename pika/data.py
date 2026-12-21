@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import calendar
 import decimal
 import math
 import struct
@@ -67,6 +66,7 @@ _PACK_TAG_DOUBLE = struct.Struct('>cd')
 # Python, so the range that decodes does not vary by platform: on Windows
 # `fromtimestamp` goes through a `time_t` that stops at year 3000.
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_NAIVE_EPOCH = _EPOCH.replace(tzinfo=None)
 
 
 class LongLong(int):
@@ -359,7 +359,15 @@ def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
         pieces.append(_PACK_TAG_BYTE_INT.pack(b'D', decimals, raw))
         return 6
     if isinstance(value, datetime):
-        seconds = calendar.timegm(value.utctimetuple())
+        # utctimetuple() overflows when an aware value's UTC date crosses MINYEAR or MAXYEAR (#1912).
+        # Plain types and one offset lookup keep a subclass or a fickle tzinfo out of the result.
+        offset = datetime.utcoffset(value)
+        delta = datetime(value.year, value.month, value.day, value.hour,
+                         value.minute, value.second,
+                         value.microsecond) - _NAIVE_EPOCH
+        if offset is not None:
+            delta -= offset
+        seconds = delta.days * 86400 + delta.seconds
         # 'T' is an unsigned 64-bit POSIX time (see decode_value), so a
         # datetime before the Unix epoch is negative and has no AMQP timestamp
         # representation. Reject it rather than let struct.error escape.
