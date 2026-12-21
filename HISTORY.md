@@ -8,6 +8,8 @@ Notes for each release are also published on the [GitHub releases page](https://
 
 `UnencodableLongError` now derives from the new `UnencodableIntegerError`. These errors name an `int` subclass by its type in their text, and `UnencodableFloatError`'s text changed, so update any log filter that matches them.
 
+A heartbeat callable that raises, or returns an invalid value, while the connection is tuned now ends the connection attempt with its own exception, which reaches `on_open_error_callback` or is raised by `BlockingConnection`. In 1.5.2 it arrived as a `StreamLostError` with that exception as its `__cause__`, or as `ProbableAccessDeniedError` when it was an `OSError`, so `except AMQPConnectionError` no longer catches it (#1917, #1925).
+
 ## Upgrading to 1.5.2
 
 Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.
