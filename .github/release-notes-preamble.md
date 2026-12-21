@@ -8,4 +8,6 @@
 
 A heartbeat callable that raises, or returns an invalid value, while the connection is tuned now ends the connection attempt with its own exception, which reaches `on_open_error_callback` or is raised by `BlockingConnection`. In 1.5.2 it arrived as a `StreamLostError` with that exception as its `__cause__`, or as `ProbableAccessDeniedError` when it was an `OSError`, so `except AMQPConnectionError` no longer catches it (#1917, #1925).
 
+`TwistedChannel.basic_publish` now reports an error from the underlying publish, such as an unencodable header, as a failed `Deferred`, as its other methods do, instead of raising it (#1901).
+
 The same notes are in the changelog, which also carries the full version history: https://pika.github.io/pika/latest/changelog/
