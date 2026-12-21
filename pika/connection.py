@@ -178,15 +178,14 @@ class Parameters:
             seconds, for the connection to remain blocked; if the timeout
             expires, the connection will be torn down, triggering the
             connection's on_close_callback
+        :raises TypeError: if *value* is a bool or not a real number.
+        :raises ValueError: if *value* is NaN, negative, or too large for a float.
 
         """
         if value is not None:
-            if not isinstance(value, numbers.Real):
-                raise TypeError('blocked_connection_timeout must be a Real '
-                                f'number, but got {value!r}')
-            if value < 0 or pika._utils.is_nan(value):
-                raise ValueError('blocked_connection_timeout must be >= 0, but '
-                                 f'got {value!r}')
+            value = validators.seconds('blocked_connection_timeout',
+                                       value,
+                                       allow_zero=True)
         self._blocked_connection_timeout = value
 
     @property
@@ -396,8 +395,11 @@ class Parameters:
                 raise TypeError(
                     f'heartbeat must be an int or a callable function, but got {value!r}'
                 )
-            if not callable(value) and value < 0:
-                raise ValueError(f'heartbeat must >= 0, but got {value!r}')
+            if not callable(value):
+                if value < 0:
+                    raise ValueError(f'heartbeat must >= 0, but got {value!r}')
+                # The heartbeat checker is only created for an int (#1908).
+                value = int(value)
         self._heartbeat = value  # pyright: ignore[reportAttributeAccessIssue]
 
     @property
@@ -472,15 +474,13 @@ class Parameters:
         """
         :param value: interval between socket connection attempts;
             see also `connection_attempts`.
-        :raises ValueError: if *value* is NaN.
+        :raises TypeError: if *value* is a bool or not a real number.
+        :raises ValueError: if *value* is NaN, negative, or too large for a float.
 
         """
-        if not isinstance(value, numbers.Real):
-            raise TypeError(
-                f'retry_delay must be a float or int, but got {value!r}')
-        if pika._utils.is_nan(value):
-            raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
-        self._retry_delay = value
+        self._retry_delay = validators.seconds('retry_delay',
+                                               value,
+                                               allow_zero=True)
 
     @property
     def socket_timeout(self) -> float | None:
@@ -499,14 +499,9 @@ class Parameters:
 
         """
         if value is not None:
-            # bool subclasses numbers.Real; True would silently become 1.0s
-            if isinstance(value, bool) or not isinstance(value, numbers.Real):
-                raise TypeError('socket_timeout must be a float or int, '
-                                f'but got {value!r}')
-            if value <= 0 or pika._utils.is_nan(value):
-                raise ValueError(
-                    f'socket_timeout must be > 0, but got {value!r}')
-            value = float(value)
+            value = validators.seconds('socket_timeout',
+                                       value,
+                                       allow_zero=False)
 
         self._socket_timeout = value
 
@@ -530,14 +525,7 @@ class Parameters:
 
         """
         if value is not None:
-            # bool subclasses numbers.Real; True would silently become 1.0s
-            if isinstance(value, bool) or not isinstance(value, numbers.Real):
-                raise TypeError('stack_timeout must be a float or int, '
-                                f'but got {value!r}')
-            if value <= 0 or pika._utils.is_nan(value):
-                raise ValueError(
-                    f'stack_timeout must be > 0, but got {value!r}')
-            value = float(value)
+            value = validators.seconds('stack_timeout', value, allow_zero=False)
 
         self._stack_timeout = value
 
