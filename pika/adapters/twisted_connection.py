@@ -1203,11 +1203,25 @@ class _TwistedConnectionAdapter(pika.connection.Connection):
         """
         self._transport = None
         error = error.value  # drop the Failure wrapper
+        # Reported as `base_connection` reports a lost stream, so the handshake guess applies (#1905).
         if isinstance(error, twisted_error.ConnectionDone):
             # A disconnect pika started already recorded why; a peer EOF did not.
             if not (self._disconnect_requested and self._error is not None):
-                self._error = error
+                self._error = exceptions.StreamLostError(
+                    'Transport indicated EOF',
+                    host=self.params.host,
+                    port=self.params.port)
             error = None
+        else:
+            reason = exceptions.StreamLostError(
+                f'Stream connection lost: {error!r}',
+                host=self.params.host,
+                port=self.params.port)
+            # A cause marks a failure pika raised, which skips the guess; Twisted's errors are
+            # not OSErrors, so a lost connection is left without one, as a socket error would be.
+            if not isinstance(error, twisted_error.ConnectionClosed):
+                reason.__cause__ = error
+            error = reason
         LOGGER.log(logging.DEBUG if error is None else logging.ERROR,
                    'connection_lost: %r', error)
         self._on_stream_terminated(error)

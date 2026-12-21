@@ -10,7 +10,7 @@ Notes for each release are also published on the [GitHub releases page](https://
 
 A heartbeat callable that raises, or returns an invalid value, while the connection is tuned now ends the connection attempt with its own exception, which reaches `on_open_error_callback` or is raised by `BlockingConnection`. In 1.5.2 it arrived as a `StreamLostError` with that exception as its `__cause__`, or as `ProbableAccessDeniedError` when it was an `OSError`, so `except AMQPConnectionError` no longer catches it (#1917, #1925).
 
-`TwistedProtocolConnection.ready` now errbacks with the error that ended the connection attempt, such as `ProbableAuthenticationError`, or a `StreamLostError` whose `__cause__` is the frame that failed to decode, as the other adapters report it. It used to errback with `AMQPConnectionError(1)` whatever happened (#1905).
+The Twisted adapter now reports a lost connection as the other adapters do. `TwistedProtocolConnection.ready` errbacks with `StreamLostError`, or during the handshake `IncompatibleProtocolError`, `ProbableAuthenticationError` or `ProbableAccessDeniedError`, instead of `AMQPConnectionError(1)`, and a frame that fails to decode arrives as a `StreamLostError` whose `__cause__` is the decode error. The `closed` Deferred fires with a `StreamLostError` where it used to fire with Twisted's `ConnectionDone` or `ConnectionLost`, so code testing for those should test for `StreamLostError` (#1905).
 
 ## Upgrading to 1.5.2
 

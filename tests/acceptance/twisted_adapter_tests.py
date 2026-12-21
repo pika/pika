@@ -9,6 +9,7 @@ from twisted.internet import defer, reactor
 from twisted.internet import error as twisted_error
 from twisted.python.failure import Failure
 
+import pika
 from pika import exceptions, spec
 from pika.adapters.twisted_connection import (
     ClosableDeferredQueue,
@@ -888,18 +889,6 @@ class TwistedProtocolConnectionTestCase(TestCase):
         self.assertFailure(d, AMQPConnectionError)
         assert d.called
 
-    def test_on_connection_failed_reports_the_error_it_was_given(self):
-        d = self.conn.ready
-        assert d is not None
-        cause = exceptions.InvalidFrameError('bad frame')
-        error = exceptions.StreamLostError('Stream connection lost')
-        error.__cause__ = cause
-        self.conn._on_connection_failed(mock.Mock(), error)
-        failures = []
-        d.addErrback(failures.append)
-        self.assertIs(failures[0].value, error)
-        self.assertIs(failures[0].value.__cause__, cause)
-
     def test_on_connection_failed_twice(self):
         # Verify that calling _on_connection_failed twice will not cause an
         # AlreadyCalled error on the Deferred.
@@ -1061,7 +1050,9 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         error = Failure(RuntimeError('testreason'))
         self.conn.connection_lost(error)
-        self.conn._on_stream_terminated.assert_called_with(error.value)
+        (reason,), _ = self.conn._on_stream_terminated.call_args
+        self.assertIsInstance(reason, exceptions.StreamLostError)
+        self.assertIs(reason.__cause__, error.value)
         self.assertIsNone(self.conn._transport)
 
     def test_connection_lost_connectiondone(self):
@@ -1070,7 +1061,8 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         error = Failure(twisted_error.ConnectionDone())
         self.conn.connection_lost(error)
-        self.assertEqual(self.conn._error, error.value)
+        self.assertIsInstance(self.conn._error, exceptions.StreamLostError)
+        self.assertIn('EOF', str(self.conn._error))
         self.conn._on_stream_terminated.assert_called_with(None)
         self.assertIsNone(self.conn._transport)
 
@@ -1089,9 +1081,32 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         self.conn.connection_made(mock.Mock())
         self.conn._error = ConnectionClosedByClient(200, 'bye')
-        done = twisted_error.ConnectionDone()
-        self.conn.connection_lost(Failure(done))
-        self.assertIs(self.conn._error, done)
+        self.conn.connection_lost(Failure(twisted_error.ConnectionDone()))
+        self.assertIsInstance(self.conn._error, exceptions.StreamLostError)
+
+    def test_a_lost_stream_during_the_handshake_is_reported_like_other_adapters(
+            self):
+        on_open_error = mock.Mock()
+        for lost, state, expected in (
+            (twisted_error.ConnectionDone(), self.conn.CONNECTION_START,
+             exceptions.ProbableAuthenticationError),
+            (twisted_error.ConnectionLost(), self.conn.CONNECTION_PROTOCOL,
+             exceptions.IncompatibleProtocolError),
+            (exceptions.InvalidFrameError('bad'), self.conn.CONNECTION_TUNE,
+             exceptions.StreamLostError),
+        ):
+            with self.subTest(lost=type(lost).__name__):
+                conn = _TwistedConnectionAdapter(
+                    pika.ConnectionParameters(),
+                    on_open_callback=mock.Mock(),
+                    on_open_error_callback=on_open_error,
+                    on_close_callback=mock.Mock(),
+                    custom_reactor=mock.Mock())
+                conn.connection_made(mock.Mock())
+                conn.connection_state = state
+                conn.connection_lost(Failure(lost))
+                error = on_open_error.call_args[0][1]
+                self.assertIsInstance(error, expected)
 
     def test_data_received(self):
         # Verify that the received data is forwarded to the Connection.
