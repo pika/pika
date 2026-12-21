@@ -13,9 +13,11 @@ guard; on Windows it fails against the pre-fix code and passes against the fix.
 Re-entering `wake_threadsafe` from a signal handler is pika/pika#1863.
 """
 
+import errno
 import select
 import threading
 import unittest
+from unittest import mock
 
 from pika.adapters import select_connection
 
@@ -179,6 +181,95 @@ class WakeReentryTests(unittest.TestCase):
         self._run_bounded(self._poller.start)
         self.addCleanup(self._poller.close)
         self.assertEqual(seen, [True])
+
+    def test_close_leaves_the_pair_to_the_thread_waking_the_poller(self):
+        for failure in (None, RuntimeError('send failed')):
+            with self.subTest(failure=failure):
+                self._close_while_a_wakeup_sends(failure)
+
+    def _close_while_a_wakeup_sends(self, failure):
+        self._poller.close()
+        poller = select_connection.SelectPoller(get_wait_seconds=lambda: 0,
+                                                process_timeouts=lambda: None)
+        real_r, real_w = poller._r_interrupt, poller._w_interrupt
+        sending, release = threading.Event(), threading.Event()
+
+        class _BlockingSocket:
+
+            def fileno(self):
+                return real_w.fileno()
+
+            def send(self, data):
+                sending.set()
+                release.wait(timeout=10)
+                if failure is not None:
+                    raise failure
+                return real_w.send(data)
+
+            def close(self):
+                real_w.close()
+
+        errors = []
+
+        def wake():
+            try:
+                poller.wake_threadsafe()
+            except Exception as error:
+                errors.append(error)
+
+        poller._w_interrupt = _BlockingSocket()
+        waker = threading.Thread(target=wake, daemon=True)
+        self.addCleanup(poller.close)
+        self.addCleanup(release.set)
+        waker.start()
+        self.assertTrue(sending.wait(timeout=5))
+        try:
+            self._run_bounded(poller.close)
+            self.assertNotEqual(real_r.fileno(), -1)
+            self.assertNotEqual(real_w.fileno(), -1)
+        finally:
+            release.set()
+            waker.join(timeout=5)
+        self.assertFalse(waker.is_alive())
+        self.assertEqual(errors, [] if failure is None else [failure])
+        self.assertEqual([real_r.fileno(), real_w.fileno()], [-1, -1])
+
+    def test_a_failed_poller_activation_lets_close_release_the_pair(self):
+        poller = self._poller
+        pair = [poller._r_interrupt, poller._w_interrupt]
+        failure = OSError(errno.EMFILE, 'EMFILE')
+        with mock.patch.object(poller, 'activate_poller',
+                               side_effect=failure), self.assertRaises(OSError):
+            poller.start()
+        poller.close()
+        self.assertEqual([sock.fileno() for sock in pair], [-1, -1])
+
+
+class SelectConnectionConstructionTests(unittest.TestCase):
+
+    def test_a_connection_that_fails_to_construct_closes_its_ioloop(self):
+        pairs = []
+        get_interrupt_pair = select_connection._PollerBase._get_interrupt_pair
+
+        def recording_pair():
+            pairs.append(get_interrupt_pair())
+            return pairs[-1]
+
+        with mock.patch.object(
+                select_connection._PollerBase,
+                '_get_interrupt_pair',
+                side_effect=recording_pair), self.assertRaises(ValueError):
+            select_connection.SelectConnection('localhost')
+        self.assertEqual([[sock.fileno() for sock in pair] for pair in pairs],
+                         [[-1, -1]])
+
+    def test_a_failed_construction_leaves_a_custom_ioloop_open(self):
+        ioloop = select_connection.IOLoop()
+        self.addCleanup(ioloop.close)
+        with self.assertRaises(ValueError):
+            select_connection.SelectConnection('localhost',
+                                               custom_ioloop=ioloop)
+        self.assertIsNotNone(ioloop._poller._w_interrupt)
 
 
 if __name__ == '__main__':

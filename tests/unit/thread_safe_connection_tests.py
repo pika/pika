@@ -34,6 +34,7 @@ from pika.exceptions import (
     ConnectionWrongStateError,
     WorkQueueFullError,
 )
+from tests.misc.test_utils import retry_assertion
 
 #: Stand-in owner for pools built without a `Connection`.  Module level so the
 #: pool's weak reference stays live for the test's duration.
@@ -5591,9 +5592,6 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
         user_cb.assert_called_once_with(mock_conn, error)
 
     def test_a_refused_connection_closes_the_ioloop_interrupt_sockets(self):
-        with socket.socket() as unused:
-            unused.bind(('127.0.0.1', 0))
-            port = unused.getsockname()[1]
         pairs = []
         get_interrupt_pair = _PollerBase._get_interrupt_pair
 
@@ -5601,13 +5599,24 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
             pairs.append(get_interrupt_pair())
             return pairs[-1]
 
-        with patch.object(_PollerBase,
-                          '_get_interrupt_pair',
-                          side_effect=recording_pair), self.assertRaises(
-                              AMQPConnectionError):
-            Connection(ConnectionParameters('127.0.0.1', port))
-        self.assertEqual([[sock.fileno() for sock in pair] for pair in pairs],
-                         [[-1, -1]])
+        # Bound but not listening, so the port stays refused and no other test can take it.
+        with socket.socket() as unused, patch.object(
+                _PollerBase, '_get_interrupt_pair',
+                side_effect=recording_pair), self.assertRaises(
+                    AMQPConnectionError):
+            unused.bind(('127.0.0.1', 0))
+            Connection(
+                ConnectionParameters('127.0.0.1',
+                                     unused.getsockname()[1]))
+
+        # The resolver thread may still be waking the loop, and then it closes the pair.
+        @retry_assertion(10)
+        def assert_closed():
+            self.assertEqual(
+                [[sock.fileno() for sock in pair] for pair in pairs],
+                [[-1, -1]])
+
+        assert_closed()
 
 
 class ConnectionCloseFromIOLoopTests(_ConnectionHarness, unittest.TestCase):

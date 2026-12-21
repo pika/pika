@@ -2454,7 +2454,8 @@ class Connection:
             try:
                 step()
             except Exception as error:
-                if contain:
+                # Only the first failure is raised, so log any other.
+                if contain or failed is not None:
                     LOGGER.exception(
                         'Failed to %s after the IOLoop thread ended', label)
                 failed = failed or error
