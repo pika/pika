@@ -205,7 +205,12 @@ from retry import retry
 @retry(pika.exceptions.AMQPConnectionError, delay=5, jitter=(1, 3))
 def consume():
     connection = pika.BlockingConnection()
-    channel = connection.channel()
+    try:
+        channel = connection.channel()
+    # NoFreeChannels is an AMQPConnectionError, but reconnecting will not help
+    except pika.exceptions.NoFreeChannels as exc:
+        connection.close()
+        raise RuntimeError('channel_max reached') from exc
     channel.basic_consume('test', on_message_callback)
 
     try:
