@@ -968,11 +968,33 @@ class ConnectionTests(unittest.TestCase):
         })
         self.assertEqual(conn._client_properties, client_properties)
 
+    def test_client_properties_bytes_keys_cannot_override_pika_flags(self):
+        params = connection.ConnectionParameters(
+            client_properties={
+                b'capabilities': {
+                    b'consumer_cancel_notify': False
+                },
+                b'product': 'custom',
+            })
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        client_properties = conn._client_properties
+        self.assertNotIn(b'capabilities', client_properties)
+        self.assertEqual(client_properties['product'], 'custom')
+        self.assertIs(
+            client_properties['capabilities']['consumer_cancel_notify'], True)
+        self.assertNotIn(b'consumer_cancel_notify',
+                         client_properties['capabilities'])
+
     def test_client_properties_capabilities_not_a_dict_raises(self):
         for value in (None, False, 'custom', []):
-            with self.subTest(value=value), self.assertRaises(TypeError):
-                connection.ConnectionParameters(
-                    client_properties={'capabilities': value})
+            for key in ('capabilities', b'capabilities'):
+                with self.subTest(value=value,
+                                  key=key), self.assertRaises(TypeError):
+                    connection.ConnectionParameters(
+                        client_properties={key: value})
 
     def test_close_channels(self):
         """Test closing all channels."""

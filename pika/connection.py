@@ -46,6 +46,13 @@ LOGGER = logging.getLogger(__name__)
 _FRAME_OVERHEAD = spec.FRAME_HEADER_SIZE + spec.FRAME_END_SIZE
 
 
+def _str_key(key: Any) -> Any:
+    """Return an ASCII bytes field name as str, the form pika's own field names take."""
+    if isinstance(key, bytes) and key.isascii():
+        return key.decode('ascii')
+    return key
+
+
 class Parameters:
     """Base connection parameters class definition."""
 
@@ -241,10 +248,13 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
-        if value is not None and not isinstance(value.get('capabilities', {}),
-                                                dict):
-            raise TypeError('client_properties capabilities must be a dict, '
-                            f'but got {value["capabilities"]!r}')
+        if value is not None:
+            for key, capabilities in value.items():
+                if _str_key(key) == 'capabilities' and not isinstance(
+                        capabilities, dict):
+                    raise TypeError(
+                        'client_properties capabilities must be a dict, '
+                        f'but got {capabilities!r}')
         # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
         data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
@@ -1790,13 +1800,19 @@ class Connection(abc.ABC):
             'version': pika.__version__
         }
 
-        overrides = self.params.client_properties or {}
-        properties.update((key, value)
-                          for key, value in overrides.items()
-                          if key != 'capabilities')
+        # bytes keys encode like str ones, so normalise them or a duplicate would reach the broker.
+        overrides = {
+            _str_key(key): value
+            for key, value in (self.params.client_properties or {}).items()
+        }
+        user_capabilities = {
+            _str_key(key): value
+            for key, value in overrides.pop('capabilities', {}).items()
+        }
+        properties.update(overrides)
         # pika's flags win: switching one off would break the features that rely on it (#1791).
         properties['capabilities'] = {
-            **overrides.get('capabilities', {}),
+            **user_capabilities,
             **properties['capabilities']
         }
 
