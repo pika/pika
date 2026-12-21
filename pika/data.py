@@ -51,10 +51,14 @@ _PACK_FLOAT = struct.Struct('>f')
 _PACK_DOUBLE = struct.Struct('>d')
 _PACK_TAG_UINT = struct.Struct('>cI')
 _PACK_TAG_BYTE = struct.Struct('>cB')
+_PACK_TAG_SIGNED_BYTE = struct.Struct('>cb')
+_PACK_TAG_SHORT_SIGNED = struct.Struct('>ch')
+_PACK_TAG_USHORT = struct.Struct('>cH')
 _PACK_TAG_INT = struct.Struct('>ci')
 _PACK_TAG_LONG_LONG = struct.Struct('>cq')
 _PACK_TAG_UNSIGNED_LONG_LONG = struct.Struct('>cQ')
 _PACK_TAG_BYTE_INT = struct.Struct('>cBi')
+_PACK_TAG_FLOAT = struct.Struct('>cf')
 _PACK_TAG_DOUBLE = struct.Struct('>cd')
 
 # Reference point for decoding the `timestamp` field type. Adding a
@@ -80,6 +84,87 @@ class LongLong(int):
 
     __slots__ = ()
 
+
+class ShortShortInt(int):
+    """
+    An `int` that is sent as a signed 8-bit `b` field-table value.
+
+    pika decodes `b` as a plain `int`, and arithmetic on a `ShortShortInt` returns one.
+
+    Encoding a value outside -128 to 127 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortShortUInt(int):
+    """
+    An `int` that is sent as an unsigned 8-bit `B` field-table value.
+
+    pika decodes `B` as a plain `int`, and arithmetic on a `ShortShortUInt` returns one.
+
+    Encoding a value outside 0 to 255 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortInt(int):
+    """
+    An `int` that is sent as a signed 16-bit `s` field-table value, the tag RabbitMQ writes.
+
+    pika decodes `s` and the specification's `U`, which RabbitMQ refuses, as a plain `int`, and
+    arithmetic on a `ShortInt` returns one. Encoding a value outside -32768 to 32767 raises
+    `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortUInt(int):
+    """
+    An `int` that is sent as an unsigned 16-bit `u` field-table value.
+
+    pika decodes `u` as a plain `int`, and arithmetic on a `ShortUInt` returns one.
+
+    Encoding a value outside 0 to 65535 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class LongUInt(int):
+    """
+    An `int` that is sent as an unsigned 32-bit `i` field-table value.
+
+    pika decodes `i` as a plain `int`, and arithmetic on a `LongUInt` returns one.
+
+    Encoding a value outside 0 to 4294967295 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class Float(float):
+    """
+    A `float` that is sent as an IEEE 754 single-precision `f` field-table value.
+
+    pika decodes `f` as a plain `float`, and arithmetic on a `Float` returns one.
+
+    Encoding a non-finite value, or one that rounds to infinity in single precision, raises
+    `pika.exceptions.UnencodableFloatError`.
+    """
+
+    __slots__ = ()
+
+
+_INTEGER_MARKERS = (
+    (ShortShortInt, b'b', _PACK_TAG_SIGNED_BYTE),
+    (ShortShortUInt, b'B', _PACK_TAG_BYTE),
+    (ShortInt, b's', _PACK_TAG_SHORT_SIGNED),
+    (ShortUInt, b'u', _PACK_TAG_USHORT),
+    (LongUInt, b'i', _PACK_TAG_UINT),
+)
 
 # Single-byte `bytes` objects indexed by value. Shared with `pika.spec`,
 # which imports this table for its bit-field buffers.
@@ -200,7 +285,17 @@ def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
         pieces.append(_PACK_TAG_BYTE.pack(b't', int(value)))
         return 2
     if isinstance(value, int):
-        if not isinstance(value, LongLong):
+        is_plain_int = type(value) is int
+        if not is_plain_int:
+            for marker, tag, packer in _INTEGER_MARKERS:
+                if not isinstance(value, marker):
+                    continue
+                try:
+                    pieces.append(packer.pack(tag, value))
+                except struct.error:
+                    raise exceptions.UnencodableIntegerError(value) from None
+                return packer.size
+        if is_plain_int or not isinstance(value, LongLong):
             try:
                 pieces.append(_PACK_TAG_INT.pack(b'I', value))
                 return 5
@@ -219,6 +314,13 @@ def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
         # connection with 541 INTERNAL_ERROR, so reject it before sending.
         if not math.isfinite(value):
             raise exceptions.UnencodableFloatError(value)
+        if isinstance(value, Float):
+            # struct rounds to the nearest single, raising only past FLT_MAX's rounding range.
+            try:
+                pieces.append(_PACK_TAG_FLOAT.pack(b'f', value))
+            except OverflowError:
+                raise exceptions.UnencodableFloatError(value) from None
+            return 5
         # A Python float is a C double, so 'd' is the lossless tag. It is also
         # what decode_value yields for both 'f' and 'd'.
         pieces.append(_PACK_TAG_DOUBLE.pack(b'd', value))

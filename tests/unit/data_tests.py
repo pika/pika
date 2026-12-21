@@ -5,6 +5,7 @@ import decimal
 import struct
 import unittest
 from collections import OrderedDict
+from enum import IntEnum
 from typing import ClassVar
 
 from pika import data, exceptions, frame, spec
@@ -78,6 +79,14 @@ class _UnexpandableDecimal(decimal.Decimal):
 
 
 class DataTests(unittest.TestCase):
+
+    INTEGER_MARKERS = (
+        (data.ShortShortInt, b'b', '>b', -128, 127),
+        (data.ShortShortUInt, b'B', '>B', 0, 255),
+        (data.ShortInt, b's', '>h', -32768, 32767),
+        (data.ShortUInt, b'u', '>H', 0, 65535),
+        (data.LongUInt, b'i', '>I', 0, 4294967295),
+    )
 
     FIELD_TBL_ENCODED = (
         b'\x00\x00\x00\xff'
@@ -213,6 +222,78 @@ class DataTests(unittest.TestCase):
 
     def test_long_long_arithmetic_returns_int(self):
         self.assertIs(type(data.LongLong(5) + 1), int)
+
+    def test_integer_marker_boundaries_roundtrip(self):
+        for marker, tag, fmt, minimum, maximum in self.INTEGER_MARKERS:
+            for value in (minimum, maximum):
+                with self.subTest(tag=tag, value=value):
+                    encoded = tag + struct.pack(fmt, value)
+                    pieces = []
+                    length = data.encode_value(pieces, marker(value))
+                    self.assertEqual(b''.join(pieces), encoded)
+                    self.assertEqual(length, len(encoded))
+                    decoded, offset = data.decode_value(encoded, 0)
+                    self.assertIs(type(decoded), int)
+                    self.assertEqual(decoded, value)
+                    self.assertEqual(offset, len(encoded))
+
+    def test_out_of_range_integer_marker_raises(self):
+        for marker, tag, _, minimum, maximum in self.INTEGER_MARKERS:
+            for value in (minimum - 1, maximum + 1):
+                with self.subTest(tag=tag, value=value):
+                    with self.assertRaises(
+                            exceptions.UnencodableIntegerError) as raised:
+                        data.encode_value([], marker(value))
+                    self.assertIs(type(raised.exception),
+                                  exceptions.UnencodableIntegerError)
+                    self.assertIn(f'{marker.__name__}({value})',
+                                  str(raised.exception))
+
+    def test_every_out_of_range_integer_raises_unencodable_integer_error(self):
+        for value in (2**63, data.LongLong(2**63), data.ShortInt(2**15)):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableIntegerError,
+                                  data.encode_value, [], value)
+
+    def test_marker_subclass_keeps_the_marker_tag(self):
+
+        class Level(data.ShortShortUInt):
+            pass
+
+        pieces = []
+        data.encode_value(pieces, Level(5))
+        self.assertEqual(b''.join(pieces), b'B\x05')
+
+    def test_float_subclass_other_than_float_marker_encodes_as_double(self):
+
+        class Double(float):
+            pass
+
+        pieces = []
+        data.encode_value(pieces, Double(0.1))
+        self.assertEqual(b''.join(pieces), b'd' + struct.pack('>d', 0.1))
+
+    def test_integer_marker_arithmetic_returns_int(self):
+        for marker, tag, _, _, _ in self.INTEGER_MARKERS:
+            with self.subTest(tag=tag):
+                self.assertIs(type(marker(5) + 1), int)
+
+    def test_int_enum_encodes_as_plain_int(self):
+
+        class Number(IntEnum):
+            SMALL = 5
+            LARGE = 2**31
+
+        cases = (
+            (Number.SMALL, b'I', '>i'),
+            (Number.LARGE, b'l', '>q'),
+        )
+        for value, tag, fmt in cases:
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, value)
+                self.assertEqual(b''.join(pieces),
+                                 tag + struct.pack(fmt, value))
 
     def test_bytes_table_key_is_encoded_as_is(self):
         pieces = []
@@ -493,6 +574,7 @@ class DataTests(unittest.TestCase):
         encoded = b'\x00\x00\x00\x05\x01kU' + struct.pack('>h', -1000)
         result, _ = data.decode_table(encoded, 0)
         self.assertEqual(result, {'k': -1000})
+        self.assertIs(type(result['k']), int)
 
     def test_decode_value_short_uint(self):
         # b'u' = unsigned short
@@ -518,12 +600,14 @@ class DataTests(unittest.TestCase):
         encoded = b'\x00\x00\x00\x07\x01kf' + struct.pack('>f', 1.5)
         result, _ = data.decode_table(encoded, 0)
         self.assertAlmostEqual(result['k'], 1.5, places=5)
+        self.assertIs(type(result['k']), float)
 
     def test_decode_value_double(self):
         # b'd' = 64-bit double
         encoded = b'\x00\x00\x00\x0b\x01kd' + struct.pack('>d', 3.14)
         result, _ = data.decode_table(encoded, 0)
         self.assertAlmostEqual(result['k'], 3.14, places=10)
+        self.assertIs(type(result['k']), float)
 
     def test_encode_value_double(self):
         # A Python float is a C double, so it encodes as b'd'
@@ -560,6 +644,46 @@ class DataTests(unittest.TestCase):
         data.encode_table(pieces, decoded)
         redecoded, _ = data.decode_table(b''.join(pieces), 0)
         self.assertEqual(redecoded, decoded)
+
+    def test_float_marker_roundtrip(self):
+        maximum = float.fromhex('0x1.fffffep+127')
+        for value in (1.5, -0.0, -maximum, maximum):
+            with self.subTest(value=value):
+                pieces = []
+                length = data.encode_value(pieces, data.Float(value))
+                encoded = b'f' + struct.pack('>f', value)
+                self.assertEqual(b''.join(pieces), encoded)
+                self.assertEqual(length, len(encoded))
+                decoded, offset = data.decode_value(encoded, 0)
+                self.assertIs(type(decoded), float)
+                self.assertEqual(decoded, value)
+                self.assertEqual(struct.pack('>f', decoded), encoded[1:])
+                self.assertEqual(offset, length)
+
+    def test_float_marker_just_above_the_single_maximum_encodes_as_it(self):
+        maximum = b'f' + struct.pack('>f', float.fromhex('0x1.fffffep+127'))
+        # 3.4028235e38 is how Java and .NET print the maximum single.
+        for value in (3.4028235e38, float.fromhex('0x1.fffffefffffffp+127')):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, data.Float(value))
+                self.assertEqual(b''.join(pieces), maximum)
+
+    def test_encode_non_finite_float_marker_raises(self):
+        for value in (float('inf'), float('-inf'), float('nan')):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableFloatError,
+                                  data.encode_value, [], data.Float(value))
+
+    def test_encode_out_of_range_float_marker_raises(self):
+        halfway = float.fromhex('0x1.ffffffp+127')
+        for value in (halfway, -halfway, 1e300, -1e300):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableFloatError,
+                                  data.encode_value, [], data.Float(value))
+
+    def test_float_marker_arithmetic_returns_float(self):
+        self.assertIs(type(data.Float(1.5) + 1), float)
 
     def test_decode_value_long_string_invalid_utf8(self):
         # b'S' with non-UTF-8 content stays as bytes
