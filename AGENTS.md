@@ -271,12 +271,14 @@ Read the file for detail.
   the modern and legacy matrices, builds the docs, gates on
   `tests-passed`, and publishes the `dev` docs.
 - `_test.yaml` - the matrix itself, Linux and Windows crossed with each Python
-  version and TLS on and off; `workflow_call` only. macOS runs as a separate
-  non-blocking job in `main.yaml`.
+  version and TLS on and off; `workflow_call` only.
+- `macos.yaml` - the macOS leg, weekly and on `workflow_dispatch`; never
+  gates a merge. Why and how to dispatch it: `.ci/README.md`.
 - `yapf.yaml`, `lint.yaml`, `mypy.yaml` - the style and type gates, pinned to
-  Python 3.10. `mypy.yaml` runs a three-OS matrix and needs `tornado` and
-  `twisted` installed so mypy can resolve the optional-dependency types; pruning
-  them from the env breaks `typecheck`.
+  Python 3.10. `mypy.yaml` runs on Linux and Windows, plus a Linux leg with
+  `--platform darwin`. It needs `tornado` and `twisted` installed so mypy can
+  resolve the optional-dependency types; pruning them from the env breaks
+  `typecheck`.
 - `examples`, a job in `main.yaml` - runs every example against the Linux
   broker with `PIKA_CI_EXAMPLES=true`. It is in the `tests-passed` needs list.
 - `codegen.yaml` - `spec-check`, not path-filtered, for two reasons: a skipped

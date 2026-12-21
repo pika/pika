@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pika"
-version = "1.5.1"
+version = "1.5.2"
 maintainers = [
     {name = "Gavin M. Roy", email = "gavinmroy@gmail.com"},
     {name = "Luke Bakken", email = "lukerbakken@gmail.com"}
@@ -171,7 +171,7 @@ docfmt-check = [
 # AGENTS.md is hard-wrapped by decision and HISTORY.md keeps its 1.0.0 and older entries as written.
 mdfmt = "mdformat .github/ .ci/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
 mdfmt-check = "mdformat --check .github/ .ci/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
-typecheck = "python -m mypy pika/ tests/typing/ .ci/"
+typecheck = "python -m mypy pika/ tests/typing/ .ci/ {args}"
 spec-regen = "python utils/regen_spec.py"
 spec-check = "python utils/regen_spec.py --check"
 unit = "pytest -n auto --dist=loadscope tests/unit/ {args}"

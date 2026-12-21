@@ -251,7 +251,7 @@ class _Timer:
         if self._timeout_heap is None:
             raise ValueError('Timeout closed before call')
 
-        if delay < 0:
+        if delay < 0 or pika._utils.is_nan(delay):
             raise ValueError(
                 f'call_later: delay must be non-negative, but got {delay!r}')
 
