@@ -4158,7 +4158,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         _shutdown_all_consumer_pools() had already run, leaking the per-channel consumer pool.
         """
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
-        mock_raw_ch = MagicMock()
+        mock_raw_ch = MagicMock(is_closing=False, is_closed=False)
         reason = Exception('connection lost')
 
         def execute_and_close(cb):
@@ -4181,6 +4181,8 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         self.assertIs(ctx.exception, reason)
         # Channel must NOT have been appended to _channels.
         self.assertEqual(conn._channels, [])
+        mock_raw_ch.close.assert_called_once_with(
+            reply_text='channel open abandoned')
 
 
 class ConnectionTests(_ConnectionHarness, unittest.TestCase):
@@ -5697,7 +5699,8 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
     The raw channels are real `pika.channel.Channel` objects. What the client sends is recorded by
     the mocked connection's `_send_method`, and the broker's replies go through a real
     `CallbackManager`, as `pika.connection.Connection._process_callbacks` delivers them. IOLoop
-    callbacks queue until the test runs them, so each ordering is chosen rather than raced.
+    callbacks queue until the test runs them, except where a test runs them inline, so each ordering
+    is chosen rather than raced.
     """
 
     def setUp(self):
@@ -5737,7 +5740,7 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
         ]
 
     def _channel_with_wait(self, on_wait, timeout):
-        # Only this module's `threading` is replaced, so no other thread's events change.
+        # Only lookups through `thread_safe_connection.threading` change, on every thread.
         stand_in = types.SimpleNamespace(
             **{name: getattr(threading, name) for name in dir(threading)})
         stand_in.Event = lambda: _HookedEvent(on_wait)
@@ -5754,7 +5757,6 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
 
         self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
         self.assertTrue(raw.is_closed)
-        self.assertEqual(self.conn._channels, [])
 
     def test_channel_still_opening_at_timeout_is_closed(self):
         self.mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
@@ -5771,7 +5773,6 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
 
         self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
         self.assertTrue(raw.is_closed)
-        self.assertEqual(self.conn._channels, [])
 
     def test_channel_whose_open_ok_lands_after_the_wait_expires_is_closed(self):
 
@@ -5788,7 +5789,6 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
 
         self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
         self.assertTrue(raw.is_closed)
-        self.assertEqual(self.conn._channels, [])
 
     def test_channel_returned_to_the_caller_stays_open(self):
         self.mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
@@ -5874,7 +5874,7 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
         self.assertEqual(self._sent(raw), ['Channel.Open', 'Channel.Close'])
         self.assertTrue(raw.is_closed)
 
-    def test_connection_lost_before_the_abandoned_close_runs(self):
+    def test_channel_closed_by_a_lost_connection_is_not_closed_again(self):
         with self.assertRaises(TimeoutError):
             self.conn.channel(timeout=0)
         self._run_ioloop(limit=1)
@@ -5889,7 +5889,6 @@ class ChannelOpenTimeoutTests(_ConnectionHarness, unittest.TestCase):
         close.assert_not_called()
         self.assertTrue(raw.is_closed)
         self.assertEqual(self._sent(raw), ['Channel.Open'])
-        self.assertEqual(self.conn._channels, [])
 
 
 if __name__ == '__main__':

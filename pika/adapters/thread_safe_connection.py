@@ -2592,7 +2592,8 @@ class Connection:
         :raises Exception: if the connection is closed before the channel opens.
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         :raises TimeoutError: if *timeout* expires before the channel opens. The pending channel
-            is closed in the background.
+            is closed in the background once the broker answers Channel.Open, and counts against
+            `channel_max` until then.
         """
         ready = threading.Event()
         result: list[pika.channel.Channel] = []
@@ -2625,7 +2626,7 @@ class Connection:
                 if raw.is_closing or raw.is_closed:
                     continue
                 try:
-                    raw.close()
+                    raw.close(reply_text='channel open abandoned')
                 except Exception:
                     LOGGER.debug(
                         'abandoned channel %s close() suppressed error',
