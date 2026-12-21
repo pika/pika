@@ -8,6 +8,8 @@ Notes for each release are also published on the [GitHub releases page](https://
 
 `UnencodableLongError` now derives from the new `UnencodableIntegerError`. These errors name an `int` subclass by its type in their text, and `UnencodableFloatError`'s text changed, so update any log filter that matches them.
 
+A `capabilities` dict in `client_properties` now adds flags to the ones pika advertises instead of replacing them, and pika's own flags keep their values. In 1.5.2 it replaced the whole table, so the broker treated the client as lacking `consumer_cancel_notify`, `connection.blocked` and the rest. A `capabilities` value that is not a dict now raises `TypeError` when the parameters are set (#1791, #1792).
+
 ## Upgrading to 1.5.2
 
 Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.

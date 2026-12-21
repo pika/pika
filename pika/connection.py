@@ -229,7 +229,8 @@ class Parameters:
         :param value: None or dict of client properties used to override the
             fields in the default client properties reported to RabbitMQ via
             `Connection.StartOk` method.
-        :raises TypeError: if *value* is neither a dict nor None, or has a key that is not a str.
+        :raises TypeError: if *value* is neither a dict nor None, has a key that is not a str, or
+            has a `capabilities` value that is not a dict.
         :raises ValueError: if its tables and arrays nest more than 32 deep.
         :raises AMQPError: if a key or value cannot be encoded, for example
             `UnsupportedAMQPFieldException` for a value with no AMQP field type.
@@ -240,6 +241,10 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
+        if value is not None and not isinstance(value.get('capabilities', {}),
+                                                dict):
+            raise TypeError('client_properties capabilities must be a dict, '
+                            f'but got {value["capabilities"]!r}')
         # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
         data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
@@ -672,8 +677,8 @@ class ConnectionParameters(Parameters):
             in asynchronous adapters or raising it in `BlockingConnection`.
         :param client_properties: None or dict of client properties used to
             override the fields in the default client properties reported to
-            RabbitMQ via `Connection.StartOk` method. A `capabilities` dict is
-            merged into pika's default capabilities rather than replacing them.
+            RabbitMQ via `Connection.StartOk` method. A `capabilities` dict adds
+            flags to pika's own, which keep their values.
         :param tcp_options: None or a dict of TCP options to set for socket
         :param max_inbound_message_body_size: The largest message body, in bytes, to accept
             from the broker, from 1 to 512 MiB; see
@@ -766,8 +771,8 @@ class URLParameters(Parameters):
         - client_properties:
             dict of client properties used to override the fields in the default
             client properties reported to RabbitMQ via `Connection.StartOk`
-            method. A `capabilities` dict is merged into pika's default
-            capabilities rather than replacing them.
+            method. A `capabilities` dict adds flags to pika's own, which keep
+            their values.
         - connection_attempts:
             Specify how many times pika should try and reconnect before it gives up
         - frame_max:
@@ -1785,12 +1790,15 @@ class Connection(abc.ABC):
             'version': pika.__version__
         }
 
-        if self.params.client_properties:
-            overrides = dict(self.params.client_properties)
-            capabilities = overrides.get('capabilities')
-            if isinstance(capabilities, dict):
-                properties['capabilities'].update(overrides.pop('capabilities'))
-            properties.update(overrides)
+        overrides = self.params.client_properties or {}
+        properties.update((key, value)
+                          for key, value in overrides.items()
+                          if key != 'capabilities')
+        # pika's flags win: switching one off would break the features that rely on it (#1791).
+        properties['capabilities'] = {
+            **overrides.get('capabilities', {}),
+            **properties['capabilities']
+        }
 
         return properties
 
