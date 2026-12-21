@@ -61,7 +61,6 @@ _PACK_TAG_UNSIGNED_LONG_LONG = struct.Struct('>cQ')
 _PACK_TAG_BYTE_INT = struct.Struct('>cBi')
 _PACK_TAG_FLOAT = struct.Struct('>cf')
 _PACK_TAG_DOUBLE = struct.Struct('>cd')
-_FLOAT32_MAX = float.fromhex('0x1.fffffep+127')
 
 # Reference point for decoding the `timestamp` field type. Adding a
 # `timedelta` is a little slower than `datetime.fromtimestamp` but stays in
@@ -90,9 +89,7 @@ class ShortShortInt(int):
     """
     An `int` that is sent as a signed 8-bit `b` field-table value.
 
-    A plain `int` is sent as `I` or `l`. Java decodes `b` as `Byte`, .NET as `sbyte` and Go as
-    `int8`. pika decodes `b` as `ShortShortInt`, so a received header retains its tag when resent.
-    Arithmetic returns a plain `int`, and serializers that require an exact `int` need `int(value)`.
+    pika decodes `b` as a plain `int`, and arithmetic on a `ShortShortInt` returns one.
 
     Encoding a value outside -128 to 127 raises `pika.exceptions.UnencodableIntegerError`.
     """
@@ -104,10 +101,7 @@ class ShortShortUInt(int):
     """
     An `int` that is sent as an unsigned 8-bit `B` field-table value.
 
-    A plain `int` is sent as `I` or `l`. Java decodes `B` as `Integer`, and .NET and Go both decode
-    it as `byte`. pika decodes `B` as `ShortShortUInt`, so a received header retains its tag when
-    resent. Arithmetic returns a plain `int`, and serializers that require an exact `int` need
-    `int(value)`.
+    pika decodes `B` as a plain `int`, and arithmetic on a `ShortShortUInt` returns one.
 
     Encoding a value outside 0 to 255 raises `pika.exceptions.UnencodableIntegerError`.
     """
@@ -117,14 +111,11 @@ class ShortShortUInt(int):
 
 class ShortInt(int):
     """
-    An `int` that is sent as a signed 16-bit `U` field-table value.
+    An `int` that is sent as a signed 16-bit `s` field-table value, the tag RabbitMQ writes.
 
-    A plain `int` is sent as `I` or `l`. `U` is the AMQP 0-9-1 spec's short-int tag. The RabbitMQ
-    Java, .NET and Go clients reject `U` and decode signed 16-bit fields tagged `s`. pika decodes
-    `U` as `ShortInt`, so a received header retains its tag when resent. Arithmetic returns a plain
-    `int`, and serializers that require an exact `int` need `int(value)`.
-
-    Encoding a value outside -32768 to 32767 raises `pika.exceptions.UnencodableIntegerError`.
+    pika decodes `s` and the specification's `U`, which RabbitMQ refuses, as a plain `int`, and
+    arithmetic on a `ShortInt` returns one. Encoding a value outside -32768 to 32767 raises
+    `pika.exceptions.UnencodableIntegerError`.
     """
 
     __slots__ = ()
@@ -134,27 +125,9 @@ class ShortUInt(int):
     """
     An `int` that is sent as an unsigned 16-bit `u` field-table value.
 
-    A plain `int` is sent as `I` or `l`. Java decodes `u` as `Integer`, .NET as `ushort` and Go as
-    `uint16`. pika decodes `u` as `ShortUInt`, so a received header retains its tag when resent.
-    Arithmetic returns a plain `int`, and serializers that require an exact `int` need `int(value)`.
+    pika decodes `u` as a plain `int`, and arithmetic on a `ShortUInt` returns one.
 
     Encoding a value outside 0 to 65535 raises `pika.exceptions.UnencodableIntegerError`.
-    """
-
-    __slots__ = ()
-
-
-class ShortSignedInt(int):
-    """
-    An `int` that is sent as a signed 16-bit `s` field-table value.
-
-    A plain `int` is sent as `I` or `l`. `U` is the AMQP 0-9-1 spec's short-int tag. RabbitMQ and
-    its Java client emit `s` for a `Short`. Java decodes `s` as `Short`, .NET as `short` and Go as
-    `int16`. pika decodes `s` as `ShortSignedInt` and `U` as `ShortInt`, so either tag is preserved
-    when a received header is resent. Arithmetic returns a plain `int`, and serializers that require
-    an exact `int` need `int(value)`.
-
-    Encoding a value outside -32768 to 32767 raises `pika.exceptions.UnencodableIntegerError`.
     """
 
     __slots__ = ()
@@ -164,9 +137,7 @@ class LongUInt(int):
     """
     An `int` that is sent as an unsigned 32-bit `i` field-table value.
 
-    A plain `int` is sent as `I` or `l`. Java decodes `i` as `Long`, .NET as `uint` and Go as
-    `uint32`. pika decodes `i` as `LongUInt`, so a received header retains its tag when resent.
-    Arithmetic returns a plain `int`, and serializers that require an exact `int` need `int(value)`.
+    pika decodes `i` as a plain `int`, and arithmetic on a `LongUInt` returns one.
 
     Encoding a value outside 0 to 4294967295 raises `pika.exceptions.UnencodableIntegerError`.
     """
@@ -178,12 +149,9 @@ class Float(float):
     """
     A `float` that is sent as an IEEE 754 single-precision `f` field-table value.
 
-    A plain `float` is sent as `d`. Java decodes `f` as `Float`, .NET as `float` and Go as
-    `float32`. pika decodes `f` as `Float`, so a received header retains its tag when resent.
-    Arithmetic returns a plain `float`, and serializers that require an exact `float` need
-    `float(value)`.
+    pika decodes `f` as a plain `float`, and arithmetic on a `Float` returns one.
 
-    Encoding a non-finite value or one outside the finite single-precision range raises
+    Encoding a non-finite value, or one that rounds to infinity in single precision, raises
     `pika.exceptions.UnencodableFloatError`.
     """
 
@@ -193,12 +161,10 @@ class Float(float):
 _INTEGER_MARKERS = (
     (ShortShortInt, b'b', _PACK_TAG_SIGNED_BYTE),
     (ShortShortUInt, b'B', _PACK_TAG_BYTE),
-    (ShortInt, b'U', _PACK_TAG_SHORT_SIGNED),
+    (ShortInt, b's', _PACK_TAG_SHORT_SIGNED),
     (ShortUInt, b'u', _PACK_TAG_USHORT),
-    (ShortSignedInt, b's', _PACK_TAG_SHORT_SIGNED),
     (LongUInt, b'i', _PACK_TAG_UINT),
 )
-
 
 # Single-byte `bytes` objects indexed by value. Shared with `pika.spec`,
 # which imports this table for its bit-field buffers.
@@ -349,10 +315,14 @@ def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
         if not math.isfinite(value):
             raise exceptions.UnencodableFloatError(value)
         if isinstance(value, Float):
-            if math.fabs(value) > _FLOAT32_MAX:
-                raise exceptions.UnencodableFloatError(value)
-            pieces.append(_PACK_TAG_FLOAT.pack(b'f', value))
+            # struct rounds to the nearest single, raising only past FLT_MAX's rounding range.
+            try:
+                pieces.append(_PACK_TAG_FLOAT.pack(b'f', value))
+            except OverflowError:
+                raise exceptions.UnencodableFloatError(value) from None
             return 5
+        # A Python float is a C double, so 'd' is the lossless tag. It is also
+        # what decode_value yields for both 'f' and 'd'.
         pieces.append(_PACK_TAG_DOUBLE.pack(b'd', value))
         return 9
     if isinstance(value, decimal.Decimal):
@@ -545,27 +515,27 @@ def _decode_value(encoded: bytes, offset: int, depth: int) -> tuple[Any, int]:
 
     # Short-Short Int
     elif kind == _FIELD_SHORT_SHORT_INT:
-        value = ShortShortInt(_PACK_SIGNED_BYTE.unpack_from(encoded, offset)[0])
+        value = _PACK_SIGNED_BYTE.unpack_from(encoded, offset)[0]
         offset += 1
 
     # Short-Short Unsigned Int
     elif kind == _FIELD_SHORT_SHORT_UINT:
-        value = ShortShortUInt(encoded[offset])
+        value = encoded[offset]
         offset += 1
 
     # Short Int
     elif kind == _FIELD_SHORT_INT:
-        value = ShortInt(_PACK_SHORT_SIGNED.unpack_from(encoded, offset)[0])
+        value = _PACK_SHORT_SIGNED.unpack_from(encoded, offset)[0]
         offset += 2
 
     # Short Unsigned Int
     elif kind == _FIELD_SHORT_UINT:
-        value = ShortUInt(_PACK_USHORT.unpack_from(encoded, offset)[0])
+        value = _PACK_USHORT.unpack_from(encoded, offset)[0]
         offset += 2
 
     # Long Unsigned Int
     elif kind == _FIELD_LONG_UINT:
-        value = LongUInt(_PACK_UINT.unpack_from(encoded, offset)[0])
+        value = _PACK_UINT.unpack_from(encoded, offset)[0]
         offset += 4
 
     # Long-Long Int
@@ -575,7 +545,7 @@ def _decode_value(encoded: bytes, offset: int, depth: int) -> tuple[Any, int]:
 
     # Float
     elif kind == _FIELD_FLOAT:
-        value = Float(_PACK_FLOAT.unpack_from(encoded, offset)[0])
+        value = _PACK_FLOAT.unpack_from(encoded, offset)[0]
         offset += 4
 
     # Double
@@ -595,8 +565,7 @@ def _decode_value(encoded: bytes, offset: int, depth: int) -> tuple[Any, int]:
     # https://github.com/pika/pika/issues/1205
     # Short Signed Int
     elif kind == _FIELD_SHORT_INT_ALT:
-        value = ShortSignedInt(
-            _PACK_SHORT_SIGNED.unpack_from(encoded, offset)[0])
+        value = _PACK_SHORT_SIGNED.unpack_from(encoded, offset)[0]
         offset += 2
 
     # Null / Void
