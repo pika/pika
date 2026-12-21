@@ -10,8 +10,6 @@ import numbers
 import os
 import socket
 import ssl
-import sys
-import traceback
 from typing import TYPE_CHECKING, Any, Callable, cast
 
 import pika._utils
@@ -21,14 +19,6 @@ from pika.adapters.utils.nbio_interface import AbstractIOReference, AbstractStre
 
 if TYPE_CHECKING:
     from pika.adapters.utils import nbio_interface
-
-# "Try again" error codes for non-blocking socket I/O - send()/recv().
-# NOTE: POSIX.1 allows either error to be returned for this case and doesn't require
-# them to have the same value.
-_TRY_IO_AGAIN_SOCK_ERROR_CODES = (
-    errno.EAGAIN,
-    errno.EWOULDBLOCK,
-)
 
 # "Connection establishment pending" error codes for non-blocking socket
 # connect() call.
@@ -65,23 +55,6 @@ def check_fd_arg(fd: int) -> None:
     """
     if not isinstance(fd, numbers.Integral):
         raise TypeError(f'Paramter must be a file descriptor, but got {fd!r}')
-
-
-def _retry_on_sigint(func):
-    """Function decorator for retrying on SIGINT."""
-
-    @functools.wraps(func)
-    def retry_sigint_wrap(*args, **kwargs):
-        """Wrapper for decorated function."""
-        while True:
-            try:
-                return func(*args, **kwargs)
-            except pika._utils.SOCKET_ERROR as error:
-                if error.errno == errno.EINTR:
-                    continue
-                raise
-
-    return retry_sigint_wrap
 
 
 class SocketConnectionMixin:
@@ -311,8 +284,8 @@ class _AsyncSocketConnector:
 
         try:
             self._sock.connect(self._addr)
-        except (Exception, pika._utils.SOCKET_ERROR) as error:
-            if (isinstance(error, pika._utils.SOCKET_ERROR) and
+        except Exception as error:
+            if (isinstance(error, OSError) and
                     error.errno in _CONNECTION_IN_PROGRESS_SOCK_ERROR_CODES):
                 # Connection establishment is pending
                 pass
@@ -359,7 +332,7 @@ class _AsyncSocketConnector:
             error_msg = os.strerror(error_code)
             _LOGGER.error('Socket failed to connect: %s; error=%s (%s)',
                           self._sock, error_code, error_msg)
-            result = pika._utils.SOCKET_ERROR(error_code, error_msg)
+            result = OSError(error_code, error_msg)
 
         self._report_completion(result)
 
@@ -715,10 +688,16 @@ class _AsyncTransportBase(AbstractStreamTransport):
     _STATE_ABORTED_BY_USER = 3  # cancel() called
     _STATE_COMPLETED = 4  # done with connection
 
-    _MAX_RECV_BYTES = 4096  # per socket.recv() documentation recommendation
+    _MAX_RECV_BYTES = 1024 * 64
+    _MAX_COALESCED_WRITE_BYTES = 1024 * 64
 
     # Max per consume call to prevent event starvation
     _MAX_CONSUME_BYTES = 1024 * 100
+
+    # Write flow control (#1859): four times Netty's defaults, since a Python publisher pays more
+    # to wait and wake; docs/internal/thread-safe-connection.md has the measurements.
+    _WRITE_HIGH_WATER_BYTES = 256 * 1024
+    _WRITE_LOW_WATER_BYTES = 128 * 1024
 
     class RxEndOfFile(OSError):
         """We raise this internally when EOF (empty read) is detected on input."""
@@ -747,6 +726,8 @@ class _AsyncTransportBase(AbstractStreamTransport):
         self._state = self._STATE_ACTIVE
         self._tx_buffers: collections.deque[bytes] = collections.deque()
         self._tx_buffered_byte_count = 0
+        self._tx_buffer_pinned = False
+        self._writing_paused = False
 
     @override
     def abort(self) -> None:
@@ -796,18 +777,23 @@ class _AsyncTransportBase(AbstractStreamTransport):
 
         self._tx_buffers.append(data)
         self._tx_buffered_byte_count += len(data)
+        if (not self._writing_paused and
+                self._tx_buffered_byte_count > self._WRITE_HIGH_WATER_BYTES):
+            self._writing_paused = True
+            if self._protocol is not None:
+                self._protocol.pause_writing()
 
     def _consume(self) -> None:
         """
         Utility method for use by subclasses to ingest data from socket and dispatch it to
-        protocol's `data_received()` method socket-specific "try again" exception, per-event data
+        protocol's `data_received()` method until `sock.recv()` would block, per-event data
         consumption limit is reached, transport becomes inactive, or a fatal failure.
 
         Consumes up to `self._MAX_CONSUME_BYTES` to prevent event starvation or until state becomes
         inactive (e.g., `protocol.data_received()` callback aborts the transport)
 
-        :raises: Whatever the corresponding `sock.recv()` raises except the socket error with
-            errno.EINTR
+        :raises: Whatever the corresponding `sock.recv()` raises, except the "try again" errors,
+            which return
         :raises: Whatever the `protocol.data_received()` callback raises
         :raises _AsyncTransportBase.RxEndOfFile: upon shutdown of input stream
         """
@@ -818,7 +804,19 @@ class _AsyncTransportBase(AbstractStreamTransport):
 
         while (self._state == self._STATE_ACTIVE and
                bytes_consumed < self._MAX_CONSUME_BYTES):
-            data = self._sigint_safe_recv(self._sock, self._MAX_RECV_BYTES)
+            try:
+                # Never ask for more than the budget has left, so a turn
+                # stays within `_MAX_CONSUME_BYTES`.
+                data = self._sock.recv(
+                    min(self._MAX_RECV_BYTES,
+                        self._MAX_CONSUME_BYTES - bytes_consumed))
+            except OSError as error:
+                # Checked here, not by callers, so a "try again" error raised by
+                # data_received() is not mistaken for one from recv() (#1819).
+                if error.errno in pika._utils.TRY_IO_AGAIN_SOCK_ERROR_CODES:
+                    _LOGGER.debug('Recv would block on %s', self._sock)
+                    return
+                raise
             bytes_consumed += len(data)
 
             # Empty data, should disconnect
@@ -826,13 +824,8 @@ class _AsyncTransportBase(AbstractStreamTransport):
                 _LOGGER.error('Socket EOF; %s', self._sock)
                 raise self.RxEndOfFile()
 
-            # Pass the data to the protocol
-            try:
-                self._protocol.data_received(data)
-            except Exception:
-                _LOGGER.exception('protocol.data_received() failed: %s',
-                                  self._sock)
-                raise
+            # The caller that aborts the transport logs a failure here.
+            self._protocol.data_received(data)
 
     def _produce(self) -> None:
         """
@@ -841,13 +834,16 @@ class _AsyncTransportBase(AbstractStreamTransport):
         This method sends chunks from `tx_buffers` until all chunks are exhausted or sending is
         interrupted by an exception. Maintains integrity of `self.tx_buffers`.
 
-        :raises: whatever the corresponding `sock.send()` raises except the socket error with
-            errno.EINTR
+        :raises: whatever the corresponding `sock.send()` raises
         """
-        while self._tx_buffers:
-            num_bytes_sent = self._sigint_safe_send(self._sock,
-                                                    self._tx_buffers[0])
+        assert self._sock is not None
 
+        limit = self._coalesce_limit()
+        while self._tx_buffers:
+            if not self._tx_buffer_pinned:
+                self._coalesce_tx_buffers(limit)
+            num_bytes_sent = self._sock.send(self._tx_buffers[0])
+            self._tx_buffer_pinned = False
             chunk = self._tx_buffers.popleft()
             if num_bytes_sent < len(chunk):
                 _LOGGER.debug('Partial send, requeing remaining data; %s of %s',
@@ -858,36 +854,41 @@ class _AsyncTransportBase(AbstractStreamTransport):
             assert self._tx_buffered_byte_count >= 0, (
                 '_AsyncTransportBase._produce() tx buffer size underflow',
                 self._tx_buffered_byte_count, self._state)
+            if (self._writing_paused and self._tx_buffered_byte_count
+                    <= self._WRITE_LOW_WATER_BYTES):
+                self._writing_paused = False
+                if self._protocol is not None:
+                    self._protocol.resume_writing()
 
-    @staticmethod
-    @_retry_on_sigint
-    def _sigint_safe_recv(sock: socket.socket | ssl.SSLSocket,
-                          max_bytes: int) -> bytes:
+    def _coalesce_limit(self) -> int:
+        """Return the most bytes to coalesce into one write: half the socket's reported `SO_SNDBUF`,
+        at most 64 KiB, read on each produce because TCP autotuning resizes the buffer (#1864).
         """
-        Receive data from socket, retrying on SIGINT.
+        assert self._sock is not None
+        sndbuf = self._sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+        return min(self._MAX_COALESCED_WRITE_BYTES, sndbuf // 2)
 
-        :param sock: stream or SSL socket
-        :param max_bytes: maximum number of bytes to receive
-        :returns: received data or empty bytes uppon end of file
-        :raises: whatever the corresponding `sock.recv()` raises except socket error with
-            errno.EINTR
+    def _coalesce_tx_buffers(self, limit: int) -> None:
         """
-        return sock.recv(max_bytes)
+        Coalesce queued chunks, up to *limit* bytes, without splitting an existing chunk.
 
-    @staticmethod
-    @_retry_on_sigint
-    def _sigint_safe_send(sock: socket.socket | ssl.SSLSocket,
-                          data: bytes) -> int:
+        :param limit: Most bytes to coalesce into one write; see `_coalesce_limit`.
         """
-        Send data to socket, retrying on SIGINT.
+        first = self._tx_buffers[0]
+        chunks = [first]
+        byte_count = len(first)
+        buffers = iter(self._tx_buffers)
+        next(buffers)
+        for next_chunk in buffers:
+            if byte_count + len(next_chunk) > limit:
+                break
+            chunks.append(next_chunk)
+            byte_count += len(next_chunk)
 
-        :param sock: stream or SSL socket
-        :param data: data bytes to send
-        :returns: number of bytes actually sent
-        :raises: whatever the corresponding `sock.send()` raises except socket error with
-            errno.EINTR
-        """
-        return sock.send(data)
+        if len(chunks) > 1:
+            for _ in chunks:
+                self._tx_buffers.popleft()
+            self._tx_buffers.appendleft(b''.join(chunks))
 
     @_log_exceptions
     def _deactivate(self) -> None:
@@ -912,7 +913,7 @@ class _AsyncTransportBase(AbstractStreamTransport):
             assert self._sock is not None
             try:
                 self._sock.shutdown(socket.SHUT_RDWR)
-            except pika._utils.SOCKET_ERROR:
+            except OSError:
                 pass
             self._sock.close()
             self._sock = None
@@ -1068,9 +1069,11 @@ class _AsyncPlaintextTransport(_AsyncTransportBase):
 
     @_log_exceptions
     def _on_socket_readable(self) -> None:
-        """Ingest data from socket and dispatch it to protocol until exception occurs (typically
-        EAGAIN or EWOULDBLOCK), per-event data consumption limit is reached, transport becomes
-        inactive, or failure.
+        """
+        Ingest data from the socket and dispatch it to the protocol.
+
+        Stops when `sock.recv()` would block, the per-event consumption limit is reached, the
+        transport becomes inactive, or on failure.
         """
         if self._state != self._STATE_ACTIVE:
             _LOGGER.debug(
@@ -1101,16 +1104,11 @@ class _AsyncPlaintextTransport(_AsyncTransportBase):
                     _LOGGER.info('protocol.eof_received() elected to close: %s',
                                  self._sock)
                     self._initiate_abort(None)
-        except (Exception, pika._utils.SOCKET_ERROR) as error:
-            if (isinstance(error, pika._utils.SOCKET_ERROR) and
-                    error.errno in _TRY_IO_AGAIN_SOCK_ERROR_CODES):
-                _LOGGER.debug('Recv would block on %s', self._sock)
-            else:
-                _LOGGER.exception(
-                    '_AsyncBaseTransport._consume() failed, aborting '
-                    "connection: sock=%s; Caller's stack:\n%s", self._sock,
-                    ''.join(traceback.format_exception(*sys.exc_info())))
-                self._initiate_abort(error)
+        except Exception as error:
+            _LOGGER.exception(
+                '_AsyncTransportBase._consume() failed, aborting '
+                'connection: sock=%s', self._sock)
+            self._initiate_abort(error)
         else:
             if self._state != self._STATE_ACTIVE:
                 # Most likely our protocol's `data_received()` aborted the
@@ -1139,15 +1137,14 @@ class _AsyncPlaintextTransport(_AsyncTransportBase):
         try:
             # Transmit buffered data to remote socket
             self._produce()
-        except (Exception, pika._utils.SOCKET_ERROR) as error:
-            if (isinstance(error, pika._utils.SOCKET_ERROR) and
-                    error.errno in _TRY_IO_AGAIN_SOCK_ERROR_CODES):
+        except Exception as error:
+            if (isinstance(error, OSError) and
+                    error.errno in pika._utils.TRY_IO_AGAIN_SOCK_ERROR_CODES):
                 _LOGGER.debug('Send would block on %s', self._sock)
             else:
                 _LOGGER.exception(
-                    '_AsyncBaseTransport._produce() failed, aborting '
-                    "connection: sock=%s; Caller's stack:\n%s", self._sock,
-                    ''.join(traceback.format_exception(*sys.exc_info())))
+                    '_AsyncTransportBase._produce() failed, aborting '
+                    'connection: sock=%s', self._sock)
                 self._initiate_abort(error)
         else:
             if not self._tx_buffers:
@@ -1227,6 +1224,9 @@ class _AsyncSSLTransport(_AsyncTransportBase):
             try:
                 self._ssl_readable_action()
             except Exception as error:
+                _LOGGER.exception(
+                    'SSL readable action %r failed, aborting connection: '
+                    'sock=%s', self._ssl_readable_action, self._sock)
                 self._initiate_abort(error)
         else:
             _LOGGER.debug(
@@ -1247,6 +1247,9 @@ class _AsyncSSLTransport(_AsyncTransportBase):
             try:
                 self._ssl_writable_action()
             except Exception as error:
+                _LOGGER.exception(
+                    'SSL writable action %r failed, aborting connection: '
+                    'sock=%s', self._ssl_writable_action, self._sock)
                 self._initiate_abort(error)
         else:
             _LOGGER.debug(
@@ -1254,7 +1257,6 @@ class _AsyncSSLTransport(_AsyncTransportBase):
                 'ssl_readable_action=%r; %s', self._ssl_readable_action,
                 self._sock)
 
-    @_log_exceptions
     @override
     def _consume(self) -> None:
         """
@@ -1281,11 +1283,7 @@ class _AsyncSSLTransport(_AsyncTransportBase):
                 _LOGGER.debug('SSL ingester wants write: %s', self._sock)
                 next_consume_on_readable = False
             else:
-                _LOGGER.exception(
-                    '_AsyncBaseTransport._consume() failed, aborting '
-                    "connection: sock=%s; Caller's stack:\n%s", self._sock,
-                    ''.join(traceback.format_exception(*sys.exc_info())))
-                raise  # let outer catch block abort the transport
+                raise  # the readable or writable handler logs and aborts
         else:
             if self._state != self._STATE_ACTIVE:
                 # Most likely our protocol's `data_received()` aborted the
@@ -1329,7 +1327,6 @@ class _AsyncSSLTransport(_AsyncTransportBase):
             self._ssl_writable_action = self._produce
             self._nbio.set_writer(self._sock.fileno(), self._on_socket_writable)
 
-    @_log_exceptions
     @override
     def _produce(self) -> None:
         """
@@ -1350,17 +1347,16 @@ class _AsyncSSLTransport(_AsyncTransportBase):
         except ssl.SSLError as error:
             if error.errno == ssl.SSL_ERROR_WANT_READ:
                 # Looks like SSL re-negotiation
+                # OpenSSL requires a retried SSL_write to repeat the same bytes and length.
+                self._tx_buffer_pinned = True
                 _LOGGER.debug('SSL emitter wants read: %s', self._sock)
                 next_produce_on_writable = False
             elif error.errno == ssl.SSL_ERROR_WANT_WRITE:
+                self._tx_buffer_pinned = True
                 _LOGGER.debug('SSL emitter wants write: %s', self._sock)
                 next_produce_on_writable = True
             else:
-                _LOGGER.exception(
-                    '_AsyncBaseTransport._produce() failed, aborting '
-                    "connection: sock=%s; Caller's stack:\n%s", self._sock,
-                    ''.join(traceback.format_exception(*sys.exc_info())))
-                raise  # let outer catch block abort the transport
+                raise  # the readable or writable handler logs and aborts
         else:
             # No exception, so everything must have been written to the socket
             assert not self._tx_buffers, (

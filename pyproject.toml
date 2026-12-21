@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pika"
-version = "1.5.0rc1"
+version = "1.5.2"
 maintainers = [
     {name = "Gavin M. Roy", email = "gavinmroy@gmail.com"},
     {name = "Luke Bakken", email = "lukerbakken@gmail.com"}
@@ -139,6 +139,11 @@ dependencies = [
     "tornado",
     "twisted",
     "mypy>=1.20; python_version >= '3.10'",
+    "mdformat; python_version >= '3.10'",
+    "mdformat-footnote; python_version >= '3.10'",
+    "mdformat-frontmatter; python_version >= '3.10'",
+    "mdformat-gfm; python_version >= '3.10'",
+    "mdformat-mkdocs; python_version >= '3.10'",
     "ruff",
     # tests/typing/ uses assert_type, which typing has only from 3.11 and the
     # matrix floor is 3.7. Declared rather than relied on through mypy, which
@@ -152,9 +157,21 @@ fmt = "yapf --in-place --style google --recursive --exclude 'pika/spec.py' pika/
 fmt-check = "yapf --diff --style google --recursive --exclude 'pika/spec.py' pika/ tests/ examples/ utils/ .ci/"
 lint = "ruff check pika/ tests/ examples/ utils/ .ci/ --fix"
 lint-check = "ruff check pika/ tests/ examples/ utils/ .ci/"
-docfmt = "docformatter --in-place --recursive pika/ tests/ examples/ utils/ .ci/ --exclude pika/spec.py"
-docfmt-check = "docformatter --check --diff --recursive pika/ tests/ examples/ utils/ .ci/ --exclude pika/spec.py"
-typecheck = "python -m mypy pika/ tests/typing/ .ci/"
+# docformatter matches --exclude as a substring of each file and directory name it walks, so
+# `pika/spec.py` excludes nothing and `spec.py` alone would skip utils/regen_spec.py (#1789). The
+# `- ` keeps a rewrite under pika/, which exits 3, from skipping the second command.
+docfmt = [
+    "- docformatter --in-place --recursive pika/ --exclude spec.py",
+    "docformatter --in-place --recursive tests/ examples/ utils/ .ci/",
+]
+docfmt-check = [
+    "docformatter --check --diff --recursive pika/ --exclude spec.py",
+    "docformatter --check --diff --recursive tests/ examples/ utils/ .ci/",
+]
+# AGENTS.md is hard-wrapped by decision and HISTORY.md keeps its 1.0.0 and older entries as written.
+mdfmt = "mdformat .github/ .ci/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
+mdfmt-check = "mdformat --check .github/ .ci/ docs/ examples/ tests/ CONTRIBUTING.md README.md RELEASE.md"
+typecheck = "python -m mypy pika/ tests/typing/ .ci/ {args}"
 spec-regen = "python utils/regen_spec.py"
 spec-check = "python utils/regen_spec.py --check"
 unit = "pytest -n auto --dist=loadscope tests/unit/ {args}"
@@ -178,6 +195,7 @@ dependencies = [
 
 [tool.hatch.envs.examples.scripts]
 run = "python examples/{args}"
+check = "python .ci/run_examples.py {args}"
 
 [tool.hatch.envs.docs]
 dependencies = [

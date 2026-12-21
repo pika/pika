@@ -29,6 +29,13 @@ class AMQPObjectTests(unittest.TestCase):
         b.a_property = 'test'
         self.assertEqual(a, b)
 
+    def test_equality_with_object_without_dict_is_false(self):
+        obj = amqp_object.AMQPObject()
+        for other in (5, 'text/plain', (), object()):
+            with self.subTest(other=other):
+                self.assertFalse(obj == other)
+                self.assertTrue(obj != other)
+
 
 class ClassTests(unittest.TestCase):
 

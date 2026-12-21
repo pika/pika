@@ -5,7 +5,7 @@ adapter, it attempts to remain true to the asynchronous RPC nature of the AMQP p
 server sent RPC commands.
 
 The user facing classes in the module consist of the
-:py[`BlockingConnection`][pika.adapters.blocking_connection.BlockingConnection]
+[`BlockingConnection`][pika.adapters.blocking_connection.BlockingConnection]
 and the [`BlockingChannel`][pika.adapters.blocking_connection.BlockingChannel]
 classes.
 """
@@ -987,6 +987,11 @@ class BlockingConnection:
         manage the channel numbers.
 
         :param channel_number: optional channel number to use
+        :raises InvalidChannelNumber: if *channel_number* is neither `None` nor an `int`, or is a
+            `bool`.
+        :raises ValueError: if a non-zero *channel_number* is outside 1 to
+            `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         """
         with _CallbackResult(self._OnChannelOpenedArgs) as opened_args:
             impl_channel = self._impl.channel(
@@ -1273,9 +1278,9 @@ class _QueueConsumerGeneratorInfo:
 class BlockingChannel:
     """The BlockingChannel implements blocking semantics for most things that
     one would use callback-passing-style for with the
-    :py[`Channel`][pika.channel.Channel] class. In addition,
-    the `BlockingChannel` class implements a :term:`generator` that allows
-    you to :doc:`consume messages </examples/blocking_consumer_generator>`
+    [`Channel`][pika.channel.Channel] class. In addition,
+    the `BlockingChannel` class implements a generator that allows
+    you to [consume messages](../../examples/blocking_consumer_generator.md)
     without using callbacks.
 
     Example of creating a BlockingChannel::
@@ -1922,16 +1927,20 @@ class BlockingChannel:
                             assert delivery_tag is not None
                             self._impl.basic_reject(delivery_tag, requeue=True)
 
-                # Cancel the consumer.  Deliveries that arrive before the
-                # broker confirms it are handled below.
-                self._impl.basic_cancel(consumer_tag=consumer_tag,
-                                        callback=cancel_ok_result.signal_once)
+                # A consumer the broker already cancelled is not asked about
+                # again: the wait below would end before the reply.
+                waiters: tuple[Callable[[], bool], ...] = ()
+                self._impl._raise_if_not_open()
+                if consumer_tag in self._impl._consumers:
+                    self._impl.basic_cancel(
+                        consumer_tag=consumer_tag,
+                        callback=cancel_ok_result.signal_once)
+                    waiters = (
+                        cancel_ok_result.is_ready,
+                        lambda: consumer_tag not in self._impl._consumers)
 
-                # Flush output and wait for Basic.Cancel-ok or
-                # broker-initiated Basic.Cancel
-                self._flush_output(
-                    cancel_ok_result.is_ready,
-                    lambda: consumer_tag not in self._impl._consumers)
+                # Sends the rejects above whether or not a cancel went out.
+                self._flush_output(*waiters)
 
             if auto_ack:
                 # Return pending messages for auto_ack=True consumer
@@ -1944,10 +1953,14 @@ class BlockingChannel:
             # unacknowledged they stay invisible to every other consumer until
             # this channel closes, and the broker's consumer_timeout eventually
             # closes it with a 406.
-            for evt in self._remove_pending_deliveries(consumer_tag):
+            late = self._remove_pending_deliveries(consumer_tag)
+            for evt in late:
                 delivery_tag = evt.method.delivery_tag
                 assert delivery_tag is not None
                 self._impl.basic_reject(delivery_tag, requeue=True)
+            if late:
+                # Sent now, not at the caller's next I/O, as `cancel` does.
+                self._flush_output()
 
             return []
         finally:
@@ -2347,7 +2360,7 @@ class BlockingChannel:
     def basic_publish(self,
                       exchange: str,
                       routing_key: str,
-                      body: bytes,
+                      body: bytes | str,
                       properties: pika.spec.BasicProperties | None = None,
                       mandatory: bool = False) -> None:
         """

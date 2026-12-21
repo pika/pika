@@ -1,13 +1,20 @@
 """Tests for pika.connection.Connection."""
 
+import copy
+import enum
 import platform
 import random
+import ssl
+import struct
+import threading
 import unittest
+from contextlib import ExitStack
 from unittest import mock
 
 import pika
 from pika import channel, connection, credentials, exceptions, frame, spec
 from pika._utils import override
+from pika.adapters.utils import io_services_utils
 
 
 def dummy_callback():
@@ -68,6 +75,93 @@ class ConnectionTests(unittest.TestCase):
     def tearDown(self):
         del self.connection
         del self.channel
+
+    def test_constructor_does_not_mutate_caller_ssl_options(self):
+        """Constructing a Connection must not mutate the caller's parameters."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ssl_options = connection.SSLOptions(context)
+        params = connection.ConnectionParameters(ssl_options=ssl_options)
+
+        original_deepcopy = copy.deepcopy
+        entered = threading.Event()
+        release = threading.Event()
+        observed_cleared = []
+        watched = []
+
+        def pausing_deepcopy(obj, memo=None):
+            if isinstance(obj, connection.ConnectionParameters):
+                entered.set()
+                # Hold open the window where the caller's object used to
+                # have ssl_options cleared so the watcher can observe it
+                release.wait(5)
+            return original_deepcopy(obj, memo)
+
+        def watcher():
+            watched.append(entered.wait(5))
+            if params.ssl_options is None:
+                observed_cleared.append(True)
+            release.set()
+
+        with mock.patch.object(connection.copy, 'deepcopy', pausing_deepcopy):
+            thread = threading.Thread(target=watcher)
+            thread.start()
+            with mock.patch.object(ConstructibleConnection,
+                                   '_adapter_connect_stream'):
+                conn = ConstructibleConnection(params)
+            thread.join(10)
+
+        self.assertEqual(watched, [True],
+                         'watcher never saw construction reach deepcopy')
+        self.assertFalse(
+            observed_cleared, "caller's parameters.ssl_options was observed "
+            'cleared during construction')
+        self.assertIs(params.ssl_options, ssl_options)
+        self.assertIs(conn.params.ssl_options, ssl_options)
+        self.assertIsNot(conn.params, params)
+        self.assertEqual(conn.params.host, params.host)
+
+    def test_constructor_copies_parameters_without_writing_to_them(self):
+        caller = []
+
+        class RecordingParameters(connection.ConnectionParameters):
+
+            def __setattr__(self, name, value):
+                if caller and self is caller[0]:
+                    writes.append(name)
+                super().__setattr__(name, value)
+
+        writes = []
+        ssl_options = connection.SSLOptions(
+            ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        params = RecordingParameters(host='broker.example',
+                                     credentials=credentials.PlainCredentials(
+                                         'u', 'p'),
+                                     ssl_options=ssl_options)
+        caller.append(params)
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+        self.assertEqual(writes, [])
+        self.assertIs(params.ssl_options, ssl_options)
+        self.assertIsNot(conn.params, params)
+        self.assertIsNot(conn.params.credentials, params.credentials)
+        self.assertEqual(conn.params.host, 'broker.example')
+        self.assertIs(conn.params.ssl_options, ssl_options)
+
+    def test_constructor_keeps_ssl_options_a_custom_copy_drops(self):
+
+        class DroppingParameters(connection.ConnectionParameters):
+
+            def __deepcopy__(self, memo):
+                return connection.ConnectionParameters(host=self.host)
+
+        ssl_options = connection.SSLOptions(
+            ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(
+                DroppingParameters(ssl_options=ssl_options))
+        self.assertIs(conn.params.ssl_options, ssl_options)
 
     @mock.patch('pika.connection.Connection._on_close_ready')
     def test_close_calls_on_close_ready_when_no_channels(
@@ -389,6 +483,47 @@ class ConnectionTests(unittest.TestCase):
                           exceptions.ProbableAuthenticationError)
             self.assertIs(conn_exc.__cause__, original_exc)
 
+    def test_on_stream_terminated_keeps_decode_failure_out_of_deduction(self):
+        """Pre-open frame decode failures keep `StreamLostError` instead of an inferred handshake
+        error (pika/pika#1886).
+        """
+        cases = (
+            (self.connection.CONNECTION_PROTOCOL,
+             exceptions.InvalidFrameError('malformed frame'),
+             'Probably incompatible Protocol Versions'),
+            (self.connection.CONNECTION_PROTOCOL,
+             exceptions.InvalidFieldTypeException(b'Z'),
+             'Probably incompatible Protocol Versions'),
+            (self.connection.CONNECTION_START,
+             exceptions.InvalidFrameError('malformed tune'),
+             'probable authentication error'),
+        )
+        self.connection._adapter_disconnect_stream = mock.Mock()
+        for state, cause, forbidden_log in cases:
+            with self.subTest(state=state, cause=type(cause).__name__):
+                self.connection._set_connection_state(state)
+                self.connection._opened = False
+
+                stream_err = exceptions.StreamLostError(
+                    f'Stream connection lost: {cause!r}',
+                    host=self.connection.params.host,
+                    port=self.connection.params.port)
+                stream_err.__cause__ = cause
+
+                with ExitStack() as stack:
+                    logs = stack.enter_context(
+                        self.assertLogs(connection.LOGGER, level='INFO'))
+                    process_mock = stack.enter_context(
+                        mock.patch.object(self.connection.callbacks, 'process'))
+                    self.connection._on_stream_terminated(stream_err)
+
+                conn_exc = process_mock.call_args_list[0][0][4]
+                self.assertIs(conn_exc, stream_err)
+                self.assertIs(conn_exc.__cause__, cause)
+                self.assertFalse(
+                    any(forbidden_log in msg for msg in logs.output),
+                    logs.output)
+
     @mock.patch('pika.connection.Connection._adapter_connect_stream')
     def test_new_conn_should_use_first_channel(self, connect):
         """_next_channel_number in new conn should always be 1."""
@@ -401,7 +536,7 @@ class ConnectionTests(unittest.TestCase):
     def test_next_channel_number_returns_lowest_unused(self):
         """_next_channel_number must return lowest available channel number."""
         for channel_num in range(1, 50):
-            self.connection._channels[channel_num] = True
+            self.connection._channels[channel_num] = mock.Mock(is_closed=False)
         expectation = random.randint(5, 49)
         del self.connection._channels[expectation]
         self.assertEqual(self.connection._next_channel_number(), expectation)
@@ -437,6 +572,105 @@ class ConnectionTests(unittest.TestCase):
         self.connection.callbacks.add.assert_called_once_with(
             0, self.connection.ON_CONNECTION_ERROR, dummy_callback, False)
 
+    def test_an_overly_nested_start_raises_and_is_reported_as_stream_lost(self):
+        # Built by hand because encode_table refuses this depth; the innermost
+        # table is empty, so the decoder must refuse a container with no members.
+        inner = b'F\x00\x00\x00\x00'
+        for _ in range(32):
+            body = b'\x01k' + inner
+            inner = b'F' + struct.pack('>I', len(body)) + body
+        body = b'\x01k' + inner
+        server_properties = struct.pack('>I', len(body)) + body
+        payload = (struct.pack('>IBB', spec.Connection.Start.INDEX, 0, 9) +
+                   server_properties + struct.pack('>I', 5) + b'PLAIN' +
+                   struct.pack('>I', 5) + b'en_US')
+        raw_frame = (struct.pack('>BHI', spec.FRAME_METHOD, 0, len(payload)) +
+                     payload + b'\xce')
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'more than 32 deep') as raised:
+            self.connection._on_data_available(raw_frame)
+
+        with mock.patch.object(self.connection.callbacks,
+                               'process') as process_mock:
+            self.connection._adapter_disconnect_stream = mock.Mock()
+            self.connection._set_connection_state(
+                self.connection.CONNECTION_PROTOCOL)
+            self.connection._opened = False
+
+            # Wrapped as the adapter does, in BaseConnection._proto_connection_lost.
+            stream_err = exceptions.StreamLostError(
+                f'Stream connection lost: {raised.exception!r}',
+                host=self.connection.params.host,
+                port=self.connection.params.port)
+            stream_err.__cause__ = raised.exception
+            self.connection._on_stream_terminated(stream_err)
+
+        conn_exc = process_mock.call_args_list[0][0][4]
+        self.assertIs(type(conn_exc), exceptions.StreamLostError)
+        self.assertIs(conn_exc.__cause__, raised.exception)
+
+    def _stream_lost_before_open(self, state, cause):
+        """Return the open error reported for a stream lost in *state* with *cause*."""
+        with mock.patch.object(self.connection.callbacks,
+                               'process') as process_mock:
+            self.connection._adapter_disconnect_stream = mock.Mock()
+            self.connection._set_connection_state(state)
+            self.connection._opened = False
+            stream_err = exceptions.StreamLostError(
+                f'Stream connection lost: {cause!r}')
+            stream_err.__cause__ = cause
+            self.connection._on_stream_terminated(stream_err)
+        return process_mock.call_args_list[0][0][4]
+
+    def test_a_frame_pika_could_not_handle_is_not_reported_as_a_guess(self):
+        for state in (self.connection.CONNECTION_PROTOCOL,
+                      self.connection.CONNECTION_START,
+                      self.connection.CONNECTION_TUNE):
+            for cause in (struct.error('unpack requires a buffer'),
+                          KeyError(0x000A00FF),
+                          IndexError('index out of range'),
+                          TypeError('heartbeat callback must not return None'),
+                          ValueError('heartbeat must not be negative'),
+                          exceptions.ShortStringTooLong(b'v' * 256)):
+                with self.subTest(state=state, cause=type(cause).__name__):
+                    conn_exc = self._stream_lost_before_open(state, cause)
+                    self.assertIs(type(conn_exc), exceptions.StreamLostError)
+                    self.assertIs(conn_exc.__cause__, cause)
+
+    def test_a_socket_error_before_open_is_still_reported_as_a_guess(self):
+        for state, expected in (
+            (self.connection.CONNECTION_PROTOCOL,
+             exceptions.IncompatibleProtocolError),
+            (self.connection.CONNECTION_START,
+             exceptions.ProbableAuthenticationError),
+            (self.connection.CONNECTION_TUNE,
+             exceptions.ProbableAccessDeniedError),
+        ):
+            for cause in (ConnectionResetError(104, 'Connection reset by peer'),
+                          io_services_utils._AsyncTransportBase.RxEndOfFile(),
+                          ssl.SSLEOFError(8, 'EOF occurred in violation'),
+                          ssl.SSLError(1, 'unexpected eof while reading')):
+                with self.subTest(state=state, cause=type(cause).__name__):
+                    conn_exc = self._stream_lost_before_open(state, cause)
+                    self.assertIs(type(conn_exc), expected)
+
+    def test_a_broker_close_before_open_is_still_reported_as_a_guess(self):
+        for state, reply_code, expected in (
+            (self.connection.CONNECTION_START, 403,
+             exceptions.ProbableAuthenticationError),
+            (self.connection.CONNECTION_TUNE, 530,
+             exceptions.ProbableAccessDeniedError),
+        ):
+            with self.subTest(state=state), mock.patch.object(
+                    self.connection.callbacks, 'process') as process_mock:
+                self.connection._adapter_disconnect_stream = mock.Mock()
+                self.connection._set_connection_state(state)
+                self.connection._opened = False
+                self.connection._on_stream_terminated(
+                    exceptions.ConnectionClosedByBroker(reply_code, 'refused'))
+                self.assertIs(type(process_mock.call_args_list[0][0][4]),
+                              expected)
+
     def test_channel(self):
         """Test the channel method."""
         self.connection._next_channel_number = mock.Mock(return_value=42)
@@ -449,6 +683,161 @@ class ConnectionTests(unittest.TestCase):
             42, dummy_callback)
         self.connection._add_channel_callbacks.assert_called_once_with(42)
         test_channel.open.assert_called_once_with()
+
+    def test_channel_with_number_of_unfinished_channel_raises(self):
+        self.connection._create_channel = mock.Mock()
+        for state in (channel.Channel.OPENING, channel.Channel.OPEN,
+                      channel.Channel.CLOSING):
+            with self.subTest(state=state):
+                existing = channel.Channel(self.connection, 5, None)
+                existing._set_state(state)
+                self.connection._channels[5] = existing
+                with self.assertRaisesRegex(ValueError, 'already in use'):
+                    self.connection.channel(5)
+                self.assertIs(self.connection._channels[5], existing)
+        self.connection._create_channel.assert_not_called()
+
+    def test_channel_bound_is_max_channels_not_negotiated_channel_max(self):
+        self.connection.params.channel_max = 100
+        self.connection._create_channel = mock.Mock()
+        self.connection._add_channel_callbacks = mock.Mock()
+        self.connection.channel(101)
+        self.connection._create_channel.assert_called_once_with(101, None)
+
+    def test_channel_raises_no_free_channels_at_negotiated_channel_max(self):
+        # setUp registers channel 1, so a limit of 1 leaves no room for a new channel.
+        self.connection.params.channel_max = 1
+        self.connection._create_channel = mock.Mock()
+        for number in (None, 0, 2):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.NoFreeChannels):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+        self.assertEqual(list(self.connection._channels), [1])
+
+    def test_channel_reports_an_invalid_number_before_the_limit(self):
+        self.connection.params.channel_max = 1
+        self.connection._create_channel = mock.Mock()
+        for number, message in ((-1, 'must be between'),
+                                (channel.MAX_CHANNELS + 1,
+                                 'must be between'), (1, 'already in use')):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    ValueError, message):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+
+    def test_next_channel_number_stays_within_channel_max(self):
+        self.connection.params.channel_max = 3
+        open_channel = mock.Mock(is_closed=False)
+        closed_channel = mock.Mock(is_closed=True)
+        self.connection._channels = {
+            1: open_channel,
+            3: closed_channel,
+            100: closed_channel
+        }
+        self.assertEqual(self.connection._next_channel_number(), 2)
+        self.connection._channels[2] = closed_channel
+        with self.assertRaises(exceptions.NoFreeChannels):
+            self.connection._next_channel_number()
+
+    def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
+        self.connection.params.channel_max = 1
+        self.channel.is_open = False
+        self.channel.is_closed = True
+        self.connection._create_channel = mock.Mock()
+        self.connection._add_channel_callbacks = mock.Mock()
+        self.connection.channel(1)
+        self.connection._create_channel.assert_called_once_with(1, None)
+
+    def test_channel_with_number_out_of_range_raises_without_creating(self):
+        self.connection._create_channel = mock.Mock()
+        for number in (-1, channel.MAX_CHANNELS + 1):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    ValueError, 'must be between'):
+                self.connection.channel(number)
+        self.connection._create_channel.assert_not_called()
+
+    def test_channel_with_non_int_number_raises_invalid_channel_number(self):
+        # setUp registers channel 1, so 1.0 and True must fail the type check
+        # rather than the in-use check.
+        self.connection._create_channel = mock.Mock()
+        for number in ('5', '', 0.0, 1.0, -1.0, channel.MAX_CHANNELS + 1.0,
+                       True, False):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.InvalidChannelNumber) as raised:
+                self.connection.channel(number)
+            self.assertIs(raised.exception.args[0], number)
+        self.connection._create_channel.assert_not_called()
+
+    def test_channel_with_zero_allocates_next_number(self):
+        self.connection._next_channel_number = mock.Mock(return_value=42)
+        self.connection._create_channel = mock.Mock()
+        self.connection.channel(0)
+        self.connection._create_channel.assert_called_once_with(42, None)
+        self.assertIn(42, self.connection._channels)
+
+    def test_channel_with_explicit_number_uses_it(self):
+        # setUp registers channel 1; free it so the lower bound is exercised.
+        self.connection._channels.clear()
+        self.connection._next_channel_number = mock.Mock()
+        for number in (1, 2, channel.MAX_CHANNELS):
+            with self.subTest(number=number):
+                test_channel = mock.Mock(spec=channel.Channel)
+                self.connection._create_channel = mock.Mock(
+                    return_value=test_channel)
+                self.connection._add_channel_callbacks = mock.Mock()
+                self.assertIs(self.connection.channel(number), test_channel)
+                self.connection._create_channel.assert_called_once_with(
+                    number, None)
+                self.connection._add_channel_callbacks.assert_called_once_with(
+                    number)
+                self.assertIs(self.connection._channels[number], test_channel)
+                test_channel.open.assert_called_once_with()
+        self.connection._next_channel_number.assert_not_called()
+
+    def test_channel_with_int_subclass_number_uses_plain_int(self):
+
+        class IntNumber(enum.IntEnum):
+            FIVE = 5
+
+        class MixinNumber(int, enum.Enum):
+            SIX = 6
+
+        class LyingInt(int):
+
+            def __int__(self):
+                return 7
+
+            def __str__(self):
+                return '7'
+
+        self.connection._create_channel = mock.Mock()
+        with self.assertRaisesRegex(ValueError, 'must be between'):
+            self.connection.channel(LyingInt(70000))
+        for number, expected in ((IntNumber.FIVE, 5), (MixinNumber.SIX, 6),
+                                 (LyingInt(8), 8)):
+            with self.subTest(number=number):
+                self.connection.channel(number)
+                registered = self.connection._create_channel.call_args[0][0]
+                self.assertIs(type(registered), int)
+                self.assertEqual(registered, expected)
+                self.assertIn(expected, self.connection._channels)
+
+    def test_channel_on_closed_connection_with_bad_number_raises_wrong_state(
+            self):
+        self.connection.connection_state = self.connection.CONNECTION_CLOSED
+        for number in (self.channel.channel_number, channel.MAX_CHANNELS + 1,
+                       '5'):
+            with self.subTest(number=number), self.assertRaises(
+                    exceptions.ConnectionWrongStateError):
+                self.connection.channel(number)
+
+    def test_channel_with_bad_number_and_callback_raises_type_error(self):
+        for number in (self.channel.channel_number, channel.MAX_CHANNELS + 1,
+                       '5'):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    TypeError, 'callable'):
+                self.connection.channel(number, on_open_callback='x')
 
     def test_channel_on_closed_connection_raises_connection_closed(self):
         self.connection.connection_state = self.connection.CONNECTION_CLOSED
@@ -714,6 +1103,9 @@ class ConnectionTests(unittest.TestCase):
                          self.connection.connection_state)
         self.assertEqual(20, self.connection.params.channel_max)
         self.assertEqual(10000, self.connection.params.frame_max)
+        self.assertTrue(self.connection._frame_max_tuned)
+        self.assertEqual((10000 - 8, 64 * 1024 * 1024),
+                         self.connection._inbound_frame_limits())
         self.assertEqual(20, self.connection.params.heartbeat)
         self.assertEqual(9992, self.connection._body_max_length)
         heartbeat_checker.assert_called_once_with(self.connection, 20)
@@ -904,6 +1296,165 @@ class ConnectionTests(unittest.TestCase):
         self.assertIs(fresh_buffer, self.connection._frame_buffer)
         self.assertEqual(bytearray(), self.connection._frame_buffer)
         self.assertFalse(self.connection._processing_frame_buffer)
+
+    def _feed_with_real_terminate(self, data):
+        """Feed *data* with the real `_terminate_stream`, stubbing only the transport teardown."""
+        with mock.patch.object(self.connection, '_adapter_disconnect_stream'):
+            self.connection._on_data_available(data)
+
+    def test_oversized_message_body_ends_the_connection_with_its_error(self):
+        self.connection.params.max_inbound_message_body_size = 1024
+        heartbeat_checker = mock.Mock()
+        self.connection._heartbeat_checker = heartbeat_checker
+        deliver = frame.Method(
+            1, spec.Basic.Deliver('ctag', 1, exchange='',
+                                  routing_key='q')).marshal()
+        header = frame.Header(1, 1025, spec.BasicProperties()).marshal()
+        heartbeat = frame.Heartbeat().marshal()
+
+        self._feed_with_real_terminate(deliver + header + heartbeat)
+
+        error = self.connection._error
+        self.assertIsInstance(error, exceptions.MessageBodyTooLargeError)
+        self.assertIsInstance(error, exceptions.AMQPConnectionError)
+        self.assertEqual((1025, 1024), error.args)
+        delivered = [
+            c[0][0] for c in self.channel._handle_content_frame.call_args_list
+        ]
+        self.assertEqual([frame.Method], [type(f) for f in delivered])
+        # Nothing after the oversized header is decoded, now or later.
+        self._feed_with_real_terminate(heartbeat)
+        self.assertFalse(heartbeat_checker.received.called)
+
+    def test_message_body_at_the_limit_is_accepted(self):
+        self.connection.params.max_inbound_message_body_size = 1024
+        header = frame.Header(1, 1024, spec.BasicProperties()).marshal()
+
+        self._feed_with_real_terminate(header)
+
+        self.assertIsNone(self.connection._error)
+        self.assertEqual(1, self.channel._handle_content_frame.call_count)
+
+    def test_oversized_frame_ends_the_connection_before_its_payload_arrives(
+            self):
+        # The broker tuned 16 KiB, then declares a 50 MiB frame.
+        self._tune(16384)
+        claimed = 50 * 1024 * 1024
+        frame_header = struct.pack('>BHI', spec.FRAME_BODY, 1, claimed)
+
+        self._feed_with_real_terminate(frame_header)
+
+        error = self.connection._error
+        self.assertIsInstance(error, exceptions.FrameTooLargeError)
+        self.assertEqual((claimed, 16384 - 8), error.args)
+        self.assertFalse(self.channel._handle_content_frame.called)
+        # Data arriving before the transport finishes closing is not buffered.
+        buffered = len(self.connection._frame_buffer)
+        self._feed_with_real_terminate(b'x' * 65536)
+        self.assertEqual(buffered, len(self.connection._frame_buffer))
+
+    def test_small_body_limit_does_not_refuse_ordinary_frames(self):
+        self.connection.params.max_inbound_message_body_size = 1
+        deliver = frame.Method(
+            1, spec.Basic.Deliver('ctag', 1, exchange='',
+                                  routing_key='q')).marshal()
+
+        self._feed_with_real_terminate(deliver)
+
+        self.assertIsNone(self.connection._error)
+        self.assertEqual(1, self.channel._handle_content_frame.call_count)
+
+    def test_a_graceful_close_still_receives_close_ok(self):
+        # close() records ConnectionClosedByClient before Connection.CloseOk arrives, so dropping
+        # data whenever any error is recorded would hang every graceful close.
+        self.connection._error = exceptions.ConnectionClosedByClient(200, 'bye')
+        close_ok = frame.Method(0, spec.Connection.CloseOk()).marshal()
+        with mock.patch.object(self.connection,
+                               '_process_frame') as process_frame:
+            self.connection._on_data_available(close_ok)
+        self.assertEqual(1, process_frame.call_count)
+
+    def _tune(self, frame_max):
+        self.connection.params.frame_max = frame_max
+        self.connection._frame_max_tuned = True
+
+    def test_a_header_frame_larger_than_frame_max_is_accepted(self):
+        self._tune(spec.FRAME_MIN_SIZE)
+        self.connection.params.max_inbound_message_body_size = 1
+        properties = spec.BasicProperties(headers={'big': 'x' * 100000})
+        header = frame.Header(1, 1, properties).marshal()
+        self.assertGreater(len(header), spec.FRAME_MIN_SIZE)
+
+        self._feed_with_real_terminate(header)
+
+        self.assertIsNone(self.connection._error)
+        self.assertEqual(1, self.channel._handle_content_frame.call_count)
+
+    def test_a_header_frame_above_the_body_limit_ends_the_connection(self):
+        self._tune(spec.FRAME_MAX_SIZE)
+        claimed = 64 * 1024 * 1024 + 1
+        frame_header = struct.pack('>BHI', spec.FRAME_HEADER, 1, claimed)
+
+        self._feed_with_real_terminate(frame_header)
+
+        error = self.connection._error
+        self.assertIsInstance(error, exceptions.FrameTooLargeError)
+        self.assertEqual((claimed, 64 * 1024 * 1024), error.args)
+
+    def test_a_frame_at_the_negotiated_frame_max_is_accepted(self):
+        self._tune(16384)
+        body = frame.Body(1, b'x' * (16384 - 8)).marshal()
+        self.assertEqual(16384, len(body))
+
+        self._feed_with_real_terminate(body)
+
+        self.assertIsNone(self.connection._error)
+        self.assertEqual(1, self.channel._handle_content_frame.call_count)
+
+    def test_frames_after_tune_in_the_same_read_use_its_frame_max(self):
+        heartbeat = frame.Heartbeat().marshal()
+        body = frame.Body(1, b'x' * 100000).marshal()
+        processed = []
+
+        def process(value):
+            processed.append(type(value))
+            if len(processed) == 1:
+                self._tune(spec.FRAME_MAX_SIZE)
+
+        with mock.patch.object(self.connection, '_process_frame', process):
+            self._feed_with_real_terminate(heartbeat + body)
+
+        self.assertIsNone(self.connection._error)
+        self.assertEqual([frame.Heartbeat, frame.Body], processed)
+
+    def test_a_frame_before_tune_is_limited_to_the_minimum_frame_size(self):
+        claimed = spec.FRAME_MIN_SIZE - 8 + 1
+        frame_header = struct.pack('>BHI', spec.FRAME_METHOD, 0, claimed)
+
+        self._feed_with_real_terminate(frame_header)
+
+        error = self.connection._error
+        self.assertIsInstance(error, exceptions.FrameTooLargeError)
+        self.assertEqual((claimed, spec.FRAME_MIN_SIZE - 8), error.args)
+
+    def test_size_errors_name_the_connection(self):
+        self.connection.params.max_inbound_message_body_size = 1024
+        header = frame.Header(1, 1025, spec.BasicProperties()).marshal()
+
+        self._feed_with_real_terminate(header)
+
+        error = self.connection._error
+        self.assertEqual(self.connection.params.host, error.host)
+        self.assertEqual(self.connection.params.port, error.port)
+        self.assertIn('host=', repr(error))
+
+        self.connection._error = None
+        self.connection._frame_buffer = bytearray()
+        self._feed_with_real_terminate(
+            struct.pack('>BHI', spec.FRAME_BODY, 1, 64 * 1024 * 1024 + 1))
+        self.assertIsInstance(self.connection._error,
+                              exceptions.FrameTooLargeError)
+        self.assertIn('host=', repr(self.connection._error))
 
     def test_add_on_connection_blocked_callback(self):
         blocked_buffer = []
@@ -1254,29 +1805,148 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(self.connection.frames_sent, frames_sent)
         self.assertEqual(self.connection.bytes_sent, bytes_sent)
 
-    def test_no_side_effects_from_message_marshal_error(self):
-        # Verify that frame buffer is empty on entry
-        self.assertEqual(b'', self.connection._frame_buffer)
+    @mock.patch.object(ConstructibleConnection,
+                       '_adapter_emit_data',
+                       spec_set=connection.Connection._adapter_emit_data)
+    def _published_frames(self,
+                          body,
+                          _adapter_emit_data,
+                          exchange='my-exchange',
+                          routing_key='my-route'):
+        """Return the wire frames `_send_method` writes for a Basic.Publish."""
+        method = spec.Basic.Publish(exchange=exchange, routing_key=routing_key)
+        self.connection._send_method(channel_number=1,
+                                     method=method,
+                                     content=(spec.BasicProperties(), body))
+        return [call[0][0] for call in _adapter_emit_data.call_args_list]
 
-        # Use Basic.Public with invalid body to trigger marshalling error
+    def test_publish_sends_the_body_in_frames_of_at_most_body_max_length(self):
+        frame_max = 8192
+        self.connection.params.frame_max = frame_max
+        self.connection._body_max_length = (
+            self.connection._get_body_frame_max_length())
+        max_body = frame_max - spec.FRAME_HEADER_SIZE - spec.FRAME_END_SIZE
+        self.assertEqual(frame_max - 8, max_body)
+
+        method = spec.Basic.Publish(exchange='my-exchange',
+                                    routing_key='my-route')
+        sizes = (0, 1, max_body - 1, max_body, max_body + 1, 2 * max_body,
+                 2 * max_body + 1, 5 * max_body + 7)
+        for size in sizes:
+            # 251 does not divide max_body, so each fragment starts at a
+            # different point in the pattern and a reordering shows.
+            body = bytes(i % 251 for i in range(size))
+            expected = [
+                frame.Method(1, method).marshal(),
+                frame.Header(1, size, spec.BasicProperties()).marshal()
+            ]
+            for start in range(0, size, max_body):
+                fragment = body[start:start + max_body]
+                expected.append(
+                    struct.pack('>BHI', spec.FRAME_BODY, 1, len(fragment)) +
+                    fragment + b'\xce')
+
+            with self.subTest(size=size):
+                frames = self._published_frames(body)
+                self.assertEqual(expected, frames)
+                self.assertTrue(all(isinstance(f, bytes) for f in frames))
+
+    @mock.patch.object(ConstructibleConnection,
+                       '_adapter_emit_data',
+                       spec_set=connection.Connection._adapter_emit_data)
+    def test_basic_publish_accepts_a_transparent_bytes_proxy(
+            self, _adapter_emit_data):
+
+        class BytesProxy:
+
+            __class__ = bytes
+
+            def __init__(self, value):
+                self.value = value
+
+            def __len__(self):
+                return len(self.value)
+
+            def __getitem__(self, key):
+                if isinstance(key, slice) and key.stop > len(self.value):
+                    raise IndexError(key)
+                return self.value[key]
+
+        self.connection.params.frame_max = 8192
+        self.connection._body_max_length = (
+            self.connection._get_body_frame_max_length())
+        max_body = self.connection._body_max_length
+        body = bytes(i % 251 for i in range(max_body + 3))
+        channel_obj = channel.Channel(self.connection, 1, None)
+        channel_obj._set_state(channel_obj.OPEN)
+
+        channel_obj.basic_publish('', 'routing-key', BytesProxy(body))
+
+        frames = [call[0][0] for call in _adapter_emit_data.call_args_list]
+        self.assertEqual(
+            self._published_frames(body, exchange='',
+                                   routing_key='routing-key'), frames)
+
+    @mock.patch.object(ConstructibleConnection,
+                       '_adapter_emit_data',
+                       spec_set=connection.Connection._adapter_emit_data)
+    def test_basic_publish_preserves_bytes_subclass_slicing(
+            self, _adapter_emit_data):
+
+        class MisreportedLength(bytes):
+
+            def __len__(self):
+                return 5
+
+            def __getitem__(self, key):
+                return b'abcde'[key]
+
+        channel_obj = channel.Channel(self.connection, 1, None)
+        channel_obj._set_state(channel_obj.OPEN)
+
+        channel_obj.basic_publish('', 'rk', MisreportedLength(b'abc'))
+
+        frames = [call[0][0] for call in _adapter_emit_data.call_args_list]
+        self.assertEqual(
+            self._published_frames(b'abcde', exchange='', routing_key='rk'),
+            frames)
+
+    @mock.patch.object(ConstructibleConnection,
+                       '_adapter_emit_data',
+                       spec_set=connection.Connection._adapter_emit_data)
+    def test_marshal_error_outputs_no_frames_or_counters(
+            self, _adapter_emit_data):
         method = spec.Basic.Publish()
         properties = spec.BasicProperties()
-        # Verify that marshalling of method and header won't trigger error
-        frame.Method(1, method).marshal()
-        frame.Header(1, body_size=10, props=properties).marshal()
-        # Create bogus body that should trigger an error during marshalling
         body = [1, 2, 3, 4]
-        # Verify that frame body can be created using the bogus body, but
-        # that marshalling will fail
-        frame.Body(1, body)
-        with self.assertRaises(TypeError):
-            frame.Body(1, body).marshal()
 
-        # Now, attempt to send the method with the bogus body
         with self.assertRaises(TypeError):
             self.connection._send_method(channel_number=1,
                                          method=method,
                                          content=(properties, body))
 
-        # Now make sure that nothing is enqueued on frame buffer
-        self.assertEqual(b'', self.connection._frame_buffer)
+        _adapter_emit_data.assert_not_called()
+        self.assertEqual(0, self.connection.frames_sent)
+        self.assertEqual(0, self.connection.bytes_sent)
+
+    @mock.patch.object(ConstructibleConnection,
+                       '_adapter_emit_data',
+                       spec_set=connection.Connection._adapter_emit_data)
+    def test_basic_publish_rejects_deep_headers_without_sending(
+            self, _adapter_emit_data):
+        headers = {}
+        for _ in range(33):
+            headers = {'k': headers}
+        channel_obj = channel.Channel(self.connection, 1, None)
+        channel_obj._set_state(channel_obj.OPEN)
+
+        with self.assertRaisesRegex(ValueError, 'more than 32 deep'):
+            channel_obj.basic_publish(
+                '',
+                'rk',
+                b'body',
+                properties=spec.BasicProperties(headers=headers))
+
+        _adapter_emit_data.assert_not_called()
+        self.assertEqual(0, self.connection.frames_sent)
+        self.assertEqual(0, self.connection.bytes_sent)

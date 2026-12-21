@@ -9,7 +9,7 @@ import warnings
 from typing import cast
 from unittest import mock
 
-from pika import channel, connection, exceptions, frame, spec
+from pika import callback, channel, connection, data, exceptions, frame, spec
 
 
 class ConnectionTemplate(connection.Connection):
@@ -313,6 +313,94 @@ class ChannelTests(unittest.TestCase):
             'acknowledge it')
         reject.assert_not_called()
 
+    def _undecodable_header(self):
+        header = frame.Header(self.obj.channel_number, 4,
+                              spec.BasicProperties())
+        header.decode_error = data._FieldNestingError('too deep')
+        return header
+
+    def test_undecodable_delivery_is_rejected_without_requeue(self):
+        self.obj._set_state(self.obj.OPEN)
+        received = []
+        with mock.patch.object(self.obj, '_rpc'):
+            self.obj.basic_consume('q',
+                                   lambda *args: received.append(args),
+                                   consumer_tag='ctag0')
+        method = frame.Method(self.obj.channel_number,
+                              spec.Basic.Deliver('ctag0', 7))
+        with mock.patch.object(self.obj,
+                               'basic_reject') as reject, self.assertLogs(
+                                   'pika.channel', 'ERROR') as logs:
+            self.obj._on_deliver(method, self._undecodable_header(), b'body')
+        reject.assert_called_once_with(7, requeue=False)
+        self.assertEqual(received, [])
+        self.assertIn('rejected without requeueing', logs.output[0])
+
+    def test_undecodable_delivery_to_auto_ack_consumer_is_only_discarded(self):
+        self.obj._set_state(self.obj.OPEN)
+        received = []
+        with mock.patch.object(self.obj, '_rpc'):
+            self.obj.basic_consume('q',
+                                   lambda *args: received.append(args),
+                                   auto_ack=True,
+                                   consumer_tag='ctag0')
+        method = frame.Method(self.obj.channel_number,
+                              spec.Basic.Deliver('ctag0', 7))
+        with mock.patch.object(self.obj,
+                               'basic_reject') as reject, self.assertLogs(
+                                   'pika.channel', 'ERROR') as logs:
+            self.obj._on_deliver(method, self._undecodable_header(), b'body')
+        reject.assert_not_called()
+        self.assertEqual(received, [])
+        self.assertNotIn('rejected', logs.output[0])
+
+    def test_reused_consumer_tag_forgets_auto_ack(self):
+        self.obj._set_state(self.obj.OPEN)
+        with mock.patch.object(self.obj, '_rpc'):
+            self.obj.basic_consume('q',
+                                   mock.Mock(),
+                                   auto_ack=True,
+                                   consumer_tag='ctag0')
+            self.obj._cleanup_consumer_ref('ctag0')
+            self.obj.basic_consume('q', mock.Mock(), consumer_tag='ctag0')
+        method = frame.Method(self.obj.channel_number,
+                              spec.Basic.Deliver('ctag0', 7))
+        with mock.patch.object(self.obj,
+                               'basic_reject') as reject, self.assertLogs(
+                                   'pika.channel', 'ERROR'):
+            self.obj._on_deliver(method, self._undecodable_header(), b'body')
+        reject.assert_called_once_with(7, requeue=False)
+
+    def test_decodable_delivery_still_reaches_the_consumer(self):
+        self.obj._set_state(self.obj.OPEN)
+        received = []
+        with mock.patch.object(self.obj, '_rpc'):
+            self.obj.basic_consume('q',
+                                   lambda *args: received.append(args),
+                                   consumer_tag='ctag0')
+        method = frame.Method(self.obj.channel_number,
+                              spec.Basic.Deliver('ctag0', 7))
+        header = frame.Header(self.obj.channel_number, 4,
+                              spec.BasicProperties())
+        with mock.patch.object(self.obj, 'basic_reject') as reject:
+            self.obj._on_deliver(method, header, b'body')
+        reject.assert_not_called()
+        self.assertEqual(len(received), 1)
+
+    def test_undecodable_getok_and_return_raise_the_decode_error(self):
+        self.obj._set_state(self.obj.OPEN)
+        self.obj._on_getok_callback = callback = mock.Mock()
+        header = self._undecodable_header()
+        for handler, method in (
+            (self.obj._on_getok, spec.Basic.GetOk(7, False, '', 'q', 0)),
+            (self.obj._on_return, spec.Basic.Return(312, 'NO_ROUTE', '', 'q')),
+        ):
+            with self.subTest(method=method.NAME), self.assertRaises(
+                    data._FieldNestingError):
+                handler(frame.Method(self.obj.channel_number, method), header,
+                        b'body')
+        callback.assert_not_called()
+
     def test_discarded_deliveries_are_reported_once_on_close(self):
         self.obj._set_state(self.obj.CLOSING)
         self.obj._closing_reason = exceptions.ChannelClosedByClient(0, 'bye')
@@ -464,19 +552,48 @@ class ChannelTests(unittest.TestCase):
 
         # Verify consumer tag added to the cancelled list
         self.assertListEqual(list(self.obj._cancelled), [consumer_tag])
-        # Verify user completion callback registered
-        self.callbacks.add.assert_any_call(self.obj.channel_number,
-                                           spec.Basic.CancelOk, callback_mock)
-        # Verify Channel._on_cancelok callback registered
-        self.callbacks.add.assert_any_call(self.obj.channel_number,
-                                           spec.Basic.CancelOk,
-                                           self.obj._on_cancelok,
-                                           arguments={'consumer_tag': 'ctag0'})
+        # Verify one CancelOk callback retires the consumer, then completes the user's
+        completions = [
+            c[0][2]
+            for c in self.callbacks.add.call_args_list
+            if c[0][1] is spec.Basic.CancelOk and
+            c[0][2] != self.obj._on_synchronous_complete
+        ]
+        self.assertEqual(len(completions), 1)
+        reply = frame.Method(1, spec.Basic.CancelOk(consumer_tag='ctag0'))
+        completions[0](reply)
+        callback_mock.assert_called_once_with(reply)
+        self.assertNotIn(consumer_tag, self.obj._consumers)
         # Verify Channel._on_synchronous_complete callback registered
         self.callbacks.add.assert_any_call(self.obj.channel_number,
                                            spec.Basic.CancelOk,
                                            self.obj._on_synchronous_complete,
                                            arguments={'consumer_tag': 'ctag0'})
+
+    def test_basic_cancel_ok_completes_only_its_own_cancel(self):
+        # A real CallbackManager, since the mock one cannot match arguments.
+        self.connection.callbacks = callback.CallbackManager()
+        chan = channel.Channel(self.connection, 2, lambda _ch: None)
+        chan._set_state(chan.OPEN)
+        chan._consumers.update({'ctag-a': mock.Mock(), 'ctag-b': mock.Mock()})
+        on_cancel_a = mock.Mock()
+        on_cancel_b = mock.Mock()
+
+        chan.basic_cancel('ctag-a', callback=on_cancel_a)
+        chan.basic_cancel('ctag-b', callback=on_cancel_b)
+        reply_a = frame.Method(2, spec.Basic.CancelOk(consumer_tag='ctag-a'))
+        self.connection.callbacks.process(2, reply_a.method, self.connection,
+                                          reply_a)
+
+        on_cancel_a.assert_called_once_with(reply_a)
+        on_cancel_b.assert_not_called()
+
+        reply_b = frame.Method(2, spec.Basic.CancelOk(consumer_tag='ctag-b'))
+        self.connection.callbacks.process(2, reply_b.method, self.connection,
+                                          reply_b)
+
+        on_cancel_a.assert_called_once_with(reply_a)
+        on_cancel_b.assert_called_once_with(reply_b)
 
     def test_basic_cancel_synch_no_user_callback_raises_value_error(self):
         self.obj._set_state(self.obj.OPEN)
@@ -502,12 +619,97 @@ class ChannelTests(unittest.TestCase):
         self.assertTrue(self.obj.is_closing)
 
     @mock.patch('pika.channel.Channel._rpc')
-    def test_basic_cancel_unknown_consumer_tag(self, rpc):
+    def test_basic_cancel_unknown_tag_still_asks_the_broker(self, rpc):
         self.obj._set_state(self.obj.OPEN)
-        callback_mock = mock.Mock()
-        consumer_tag = 'ctag0'
-        self.obj.basic_cancel(consumer_tag, callback=callback_mock)
+        on_cancel = mock.Mock()
+        self.obj.basic_cancel('ctag0', callback=on_cancel)
+        rpc.assert_called_once_with(spec.Basic.Cancel(consumer_tag='ctag0'),
+                                    on_cancel, [(spec.Basic.CancelOk, {
+                                        'consumer_tag': 'ctag0'
+                                    })])
+        self.assertNotIn('ctag0', self.obj._cancelled)
+
+    @mock.patch('pika.channel.Channel._rpc')
+    def test_basic_cancel_nowait_unknown_tag_sends_nothing(self, rpc):
+        self.obj._set_state(self.obj.OPEN)
+        self.obj.basic_cancel('ctag0')
         self.assertFalse(rpc.called)
+
+    @mock.patch('pika.channel.Channel._rpc')
+    def test_basic_cancel_of_a_nowait_cancelled_tag_keeps_its_retention(
+            self, rpc):
+        self.obj._set_state(self.obj.OPEN)
+        self.obj._consumers['ctag0'] = mock.Mock()
+        self.obj.basic_cancel('ctag0')
+        rpc.reset_mock()
+
+        on_cancel = mock.Mock()
+        self.obj.basic_cancel('ctag0', callback=on_cancel)
+
+        self.assertIs(rpc.call_args[0][1], on_cancel)
+        self.assertIn('ctag0', self.obj._consumers)
+        self.assertIn('ctag0', self.obj._cancelled)
+        self.assertEqual(list(self.obj._nowait_cancelled), ['ctag0'])
+
+    def _process(self, chan, method):
+        reply = frame.Method(chan.channel_number, method)
+        self.connection.callbacks.process(chan.channel_number, method,
+                                          self.connection, reply)
+        return reply
+
+    def _real_channel(self):
+        self.connection.callbacks = callback.CallbackManager()
+        chan = channel.Channel(self.connection, 2, lambda _ch: None)
+        chan._set_state(chan.OPEN)
+        return chan
+
+    def test_basic_cancel_of_a_cancelling_tag_completes_on_its_own_cancel_ok(
+            self):
+        chan = self._real_channel()
+        chan._consumers['ctag-a'] = mock.Mock()
+        first = mock.Mock()
+        second = mock.Mock()
+
+        chan.basic_cancel('ctag-a', callback=first)
+        chan.basic_cancel('ctag-a', callback=second)
+        reply_1 = self._process(chan,
+                                spec.Basic.CancelOk(consumer_tag='ctag-a'))
+
+        first.assert_called_once_with(reply_1)
+        second.assert_not_called()
+        self.assertNotIn('ctag-a', chan._consumers)
+
+        reply_2 = self._process(chan,
+                                spec.Basic.CancelOk(consumer_tag='ctag-a'))
+
+        first.assert_called_once_with(reply_1)
+        second.assert_called_once_with(reply_2)
+
+    def test_basic_cancel_of_an_unknown_tag_completes_on_the_brokers_reply(
+            self):
+        chan = self._real_channel()
+        on_cancel = mock.Mock()
+
+        chan.basic_cancel('never-consumed', callback=on_cancel)
+        reply = self._process(
+            chan, spec.Basic.CancelOk(consumer_tag='never-consumed'))
+
+        on_cancel.assert_called_once_with(reply)
+
+    def test_a_stale_cancel_ok_does_not_complete_a_later_cancel_of_the_tag(
+            self):
+        chan = self._real_channel()
+        chan._consumers['ctag-a'] = mock.Mock()
+        chan.basic_cancel('ctag-a', callback=mock.Mock())
+        chan.basic_cancel('ctag-a', callback=mock.Mock())
+        self._process(chan, spec.Basic.CancelOk(consumer_tag='ctag-a'))
+        chan.basic_consume('queue', mock.Mock(), consumer_tag='ctag-a')
+        later = mock.Mock()
+        chan.basic_cancel('ctag-a', callback=later)
+
+        self._process(chan, spec.Basic.CancelOk(consumer_tag='ctag-a'))
+
+        later.assert_not_called()
 
     def test_basic_consume_legacy_parameter_queue(self):
         # This is for the unlikely scenario where only
@@ -769,6 +971,16 @@ class ChannelTests(unittest.TestCase):
         send_method.assert_called_once_with(
             spec.Basic.Get(queue='test-queue', no_ack=True))
 
+    @mock.patch('pika.channel.Channel._send_method')
+    def test_basic_get_raises_channel_wrong_state(self, send_method):
+        for state in (self.obj.CLOSED, self.obj.CLOSING, self.obj.OPENING):
+            with self.subTest(state=state):
+                self.obj._set_state(state)
+                with self.assertRaises(exceptions.ChannelWrongStateError):
+                    self.obj.basic_get('test-queue', mock.Mock())
+                self.assertIsNone(self.obj._on_getok_callback)
+        send_method.assert_not_called()
+
     def test_basic_nack_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError,
                           self.obj.basic_nack, 0, False, True)
@@ -780,25 +992,43 @@ class ChannelTests(unittest.TestCase):
         self.obj.basic_nack(1, False, True)
         send_method.assert_called_once_with(spec.Basic.Nack(1, False, True))
 
+    def test_publish_marshaled_outputs_the_frames_when_open(self):
+        self.obj._set_state(self.obj.OPEN)
+        frames = [b'method', b'header', b'body']
+        self.obj._publish_marshaled(frames)
+        self.obj.connection._output_marshaled_frames.assert_called_once_with(
+            frames)
+
+    def test_publish_marshaled_raises_when_not_open(self):
+        self.obj._set_state(self.obj.CLOSED)
+        with self.assertRaises(exceptions.ChannelWrongStateError):
+            self.obj._publish_marshaled([b'method'])
+        self.obj.connection._output_marshaled_frames.assert_not_called()
+
     def test_basic_publish_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError,
                           self.obj.basic_publish, 'foo', 'bar', 'baz')
 
-    @mock.patch('pika.spec.Basic.Publish')
-    @mock.patch('pika.channel.Channel._send_method')
-    def test_basic_publish_send_method_request(self, send_method, _unused):
+    def test_basic_publish_body_of_wrong_type_raises_type_error(self):
         self.obj._set_state(self.obj.OPEN)
-        exchange = 'basic_publish_test'
-        routing_key = 'routing-key-fun'
-        body = b'This is my body'
+        for body in (bytearray(b'x'), None):
+            self.assertRaisesRegex(TypeError, 'body must be bytes or str',
+                                   self.obj.basic_publish, '', 'rk', body)
+        self.obj.connection._output_marshaled_frames.assert_not_called()
+
+    def test_basic_publish_marshals_and_outputs_the_message(self):
+        self.obj._set_state(self.obj.OPEN)
         properties = spec.BasicProperties(content_type='text/plain')
-        mandatory = False
-        self.obj.basic_publish(exchange, routing_key, body, properties,
-                               mandatory)
-        send_method.assert_called_once_with(
-            spec.Basic.Publish(exchange=exchange,
-                               routing_key=routing_key,
-                               mandatory=mandatory), (properties, body))
+        self.obj.basic_publish('basic_publish_test', 'routing-key-fun',
+                               b'This is my body', properties, False)
+        self.obj.connection._marshal_message.assert_called_once_with(
+            self.obj.channel_number,
+            spec.Basic.Publish(exchange='basic_publish_test',
+                               routing_key='routing-key-fun',
+                               mandatory=False),
+            (properties, b'This is my body'))
+        self.obj.connection._output_marshaled_frames.assert_called_once_with(
+            self.obj.connection._marshal_message.return_value)
 
     def test_basic_qos_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError, self.obj.basic_qos,
@@ -1199,12 +1429,7 @@ class ChannelTests(unittest.TestCase):
     @mock.patch('pika.channel.Channel._rpc')
     def test_exchange_unbind_rpc_request_nowait(self, rpc, _unused):
         self.obj._set_state(self.obj.OPEN)
-        mock_callback = mock.Mock()
-        self.obj.exchange_unbind(mock_callback,
-                                 'foo',
-                                 'bar',
-                                 'baz',
-                                 callback=None)
+        self.obj.exchange_unbind('foo', 'bar', 'baz', callback=None)
         rpc.assert_called_once_with(
             spec.Exchange.Unbind(0, 'foo', 'bar', 'baz'), None, [])
 
@@ -1406,6 +1631,59 @@ class ChannelTests(unittest.TestCase):
         rpc.assert_called_once_with(spec.Queue.Unbind(0, 'foo', 'bar', 'baz'),
                                     mock_callback, [spec.Queue.UnbindOk])
 
+    def test_unbind_and_delete_raise_type_error_for_omitted_names(self):
+        self.obj._set_state(self.obj.OPEN)
+        for label, argument, call in (
+            ('exchange_delete', 'exchange', lambda: self.obj.exchange_delete()),
+            ('exchange_unbind destination', 'destination',
+             lambda: self.obj.exchange_unbind(source='src')),
+            ('exchange_unbind source', 'source',
+             lambda: self.obj.exchange_unbind('dest')),
+            ('queue_unbind exchange', 'exchange',
+             lambda: self.obj.queue_unbind('q')),
+        ):
+            with self.subTest(label), self.assertRaisesRegex(
+                    TypeError, f'^{argument} must be a str or bytes'):
+                call()
+
+    def test_unbind_and_delete_reject_none_while_an_rpc_is_pending(self):
+        # A queued method is only encoded once the pending reply arrives, so an
+        # unchecked None would raise inside frame dispatch instead of here.
+        chan = self._real_channel()
+        chan.queue_declare('q', callback=mock.Mock())
+        for label, argument, call in (
+            ('exchange_delete', 'exchange', lambda: chan.exchange_delete(None)),
+            ('exchange_unbind destination', 'destination',
+             lambda: chan.exchange_unbind(None, 'src')),
+            ('exchange_unbind source', 'source',
+             lambda: chan.exchange_unbind('dest', None)),
+            ('queue_unbind exchange', 'exchange',
+             lambda: chan.queue_unbind('q', None)),
+        ):
+            with self.subTest(label), self.assertRaisesRegex(
+                    TypeError, f'^{argument} must be a str or bytes'):
+                call()
+        self.assertEqual(len(chan._blocked), 0)
+
+    def test_unbind_and_delete_accept_bytes_names(self):
+        # 1.5.1 sent bytes names, so each must still encode.
+        chan = self._real_channel()
+        for label, call in (
+            ('exchange_delete',
+             lambda: chan.exchange_delete(b'logs', callback=mock.Mock())),
+            ('exchange_unbind',
+             lambda: chan.exchange_unbind(b'dest', b'src', callback=mock.Mock())
+            ),
+            ('queue_unbind',
+             lambda: chan.queue_unbind('q', b'logs', callback=mock.Mock())),
+        ):
+            with self.subTest(label):
+                call()
+                method = chan.connection._send_method.call_args[0][1]
+                self.assertIn(b'logs' if label != 'exchange_unbind' else b'src',
+                              b''.join(method.encode()))
+                chan._blocking = None
+
     def test_tx_commit_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError, self.obj.tx_commit,
                           None)
@@ -1592,7 +1870,7 @@ class ChannelTests(unittest.TestCase):
         consumer_tag = 'ctag0'
         self.obj._consumers[consumer_tag] = logging.debug
         frame_value = frame.Method(1, spec.Basic.CancelOk(consumer_tag))
-        self.obj._on_cancelok(frame_value)
+        self.obj._on_cancelok(frame_value, mock.Mock())
         self.assertNotIn(consumer_tag, self.obj._consumers)
 
     @mock.patch('pika.spec.Channel.CloseOk')

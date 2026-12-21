@@ -6,7 +6,7 @@ import logging
 import struct
 from typing import Generic, TypeVar
 
-from pika import amqp_object, exceptions, spec
+from pika import amqp_object, data, exceptions, spec
 from pika._utils import override
 
 LOGGER = logging.getLogger(__name__)
@@ -39,8 +39,7 @@ class Frame(amqp_object.AMQPObject):
     """
     Base Frame object mapping.
 
-    Defines a behavior for all child classes for assignment of core attributes and implementation of
-    the a core _marshal method which child classes use to create the binary AMQP frame.
+    Defines core attributes for child classes, which implement `marshal` to create AMQP frames.
     """
 
     NAME = 'Frame'
@@ -125,6 +124,9 @@ class Header(Frame):
         Frame.__init__(self, spec.FRAME_HEADER, channel_number)
         self.body_size = body_size
         self.properties = props
+        # Set by `decode_frame` when the properties nest too deeply to decode; see
+        # `Channel._on_deliver`.
+        self.decode_error: exceptions.InvalidFrameError | None = None
 
     @override
     def marshal(self) -> bytes:
@@ -156,7 +158,21 @@ class Body(Frame):
     @override
     def marshal(self) -> bytes:
         """Return the AMQP binary encoded value of the frame."""
-        return self._marshal([self.fragment])
+        return _marshal_body_frame(self.channel_number, self.fragment)
+
+
+def _marshal_body_frame(channel_number: int,
+                        fragment: bytes | memoryview) -> bytes:
+    """
+    Return the AMQP binary encoded value of a body frame for a `bytes` or `memoryview` fragment.
+
+    :param channel_number: The channel number for the frame
+    :param fragment: The fragment of the body
+    """
+    size = len(fragment) if type(fragment) is bytes else memoryview(
+        fragment).nbytes
+    return b''.join((_FRAME_HEADER.pack(spec.FRAME_BODY, channel_number,
+                                        size), fragment, _FRAME_END_BYTE))
 
 
 class Heartbeat(Frame):
@@ -210,8 +226,12 @@ class ProtocolHeader(amqp_object.AMQPObject):
                                      self.revision)
 
 
-def decode_frame(data_in: bytes | bytearray,
-                 offset: int = 0) -> tuple[int, Frame | ProtocolHeader | None]:
+def decode_frame(
+    data_in: bytes | bytearray,
+    offset: int = 0,
+    max_frame_size: int | None = None,
+    max_header_frame_size: int | None = None
+) -> tuple[int, Frame | ProtocolHeader | None]:
     """
     Receives raw socket data and attempts to turn it into a frame.
 
@@ -219,7 +239,12 @@ def decode_frame(data_in: bytes | bytearray,
 
     :param data_in: The raw data stream
     :param offset: Offset into ``data_in`` at which the frame starts
+    :param max_frame_size: Largest frame payload accepted, in bytes, or ``None`` for no limit. It is
+        checked as soon as the frame's header is read, before the payload is buffered.
+    :param max_header_frame_size: Largest content header frame payload accepted, in bytes, or
+        ``None`` to apply *max_frame_size* to content header frames too.
     :raises: pika.exceptions.InvalidFrameError
+    :raises: pika.exceptions.FrameTooLargeError: if the frame declares a payload above its limit.
     """
     # Look to see if it's a protocol header frame
     try:
@@ -237,6 +262,12 @@ def decode_frame(data_in: bytes | bytearray,
          frame_size) = _FRAME_HEADER.unpack_from(data_in, offset)
     except struct.error:
         return 0, None
+
+    limit = max_frame_size
+    if max_header_frame_size is not None and frame_type == spec.FRAME_HEADER:
+        limit = max_header_frame_size
+    if limit is not None and frame_size > limit:
+        raise exceptions.FrameTooLargeError(frame_size, limit)
 
     # Get the frame data
     frame_end = spec.FRAME_HEADER_SIZE + frame_size + spec.FRAME_END_SIZE
@@ -282,7 +313,13 @@ def decode_frame(data_in: bytes | bytearray,
         properties = spec.props[class_id]()
 
         # Decode the properties
-        properties.decode(frame_data[12:])
+        try:
+            properties.decode(frame_data[12:])
+        except data._FieldNestingError as error:
+            # The body frames still follow, so keep the frame and let the channel decide.
+            header = Header(channel_number, body_size, spec.props[class_id]())
+            header.decode_error = error
+            return frame_end, header
 
         # Return a Header frame
         return frame_end, Header(channel_number, body_size, properties)

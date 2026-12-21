@@ -7,7 +7,6 @@ import ast
 import copy
 import functools
 import logging
-import math
 import numbers
 import platform
 import ssl
@@ -28,11 +27,12 @@ from urllib.parse import parse_qs as url_parse_qs
 from urllib.parse import unquote as url_unquote
 from urllib.parse import urlparse
 
+import pika._utils
 import pika.callback
 import pika.channel
 import pika.credentials
 import pika.heartbeat
-from pika import exceptions, frame, spec, validators
+from pika import data, exceptions, frame, spec, validators
 from pika._utils import override
 
 if TYPE_CHECKING:
@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 PRODUCT = 'Pika Python Client Library'
 
 LOGGER = logging.getLogger(__name__)
+
+_FRAME_OVERHEAD = spec.FRAME_HEADER_SIZE + spec.FRAME_END_SIZE
 
 
 class Parameters:
@@ -59,6 +61,7 @@ class Parameters:
         '_heartbeat',
         '_host',
         '_locale',
+        '_max_inbound_message_body_size',
         '_port',
         '_retry_delay',
         '_socket_timeout',
@@ -81,6 +84,9 @@ class Parameters:
     DEFAULT_HEARTBEAT_TIMEOUT = None  # None accepts server's proposal
     DEFAULT_HOST = 'localhost'
     DEFAULT_LOCALE = 'en_US'
+    DEFAULT_MAX_INBOUND_MESSAGE_BODY_SIZE = 64 * 1024 * 1024
+    # RabbitMQ refuses messages above this, whatever its max_message_size says.
+    MAX_INBOUND_MESSAGE_BODY_SIZE_LIMIT = 512 * 1024 * 1024
     DEFAULT_PORT = 5672
     DEFAULT_RETRY_DELAY = 2.0
     DEFAULT_SOCKET_TIMEOUT = 10.0  # socket.connect() timeout
@@ -107,6 +113,7 @@ class Parameters:
         self._heartbeat: int | Callable[[Connection, float], int] | None = None
         self._host: str = ''
         self._locale: str = ''
+        self._max_inbound_message_body_size: int = 0
         self._port: int = 0
         self._retry_delay: float = 0.0
         self._socket_timeout: float | None = None
@@ -125,6 +132,8 @@ class Parameters:
         self.heartbeat = self.DEFAULT_HEARTBEAT_TIMEOUT
         self.host = self.DEFAULT_HOST
         self.locale = self.DEFAULT_LOCALE
+        self.max_inbound_message_body_size = (
+            self.DEFAULT_MAX_INBOUND_MESSAGE_BODY_SIZE)
         self.port = self.DEFAULT_PORT
         self.retry_delay = self.DEFAULT_RETRY_DELAY
         self.socket_timeout = self.DEFAULT_SOCKET_TIMEOUT
@@ -175,7 +184,7 @@ class Parameters:
             if not isinstance(value, numbers.Real):
                 raise TypeError('blocked_connection_timeout must be a Real '
                                 f'number, but got {value!r}')
-            if value < 0:
+            if value < 0 or pika._utils.is_nan(value):
                 raise ValueError('blocked_connection_timeout must be >= 0, but '
                                  f'got {value!r}')
         self._blocked_connection_timeout = value
@@ -220,6 +229,10 @@ class Parameters:
         :param value: None or dict of client properties used to override the
             fields in the default client properties reported to RabbitMQ via
             `Connection.StartOk` method.
+        :raises TypeError: if *value* is neither a dict nor None, or has a key that is not a str.
+        :raises ValueError: if its tables and arrays nest more than 32 deep.
+        :raises AMQPError: if a key or value cannot be encoded, for example
+            `UnsupportedAMQPFieldException` for a value with no AMQP field type.
         """
         if not isinstance(value, (
                 dict,
@@ -227,6 +240,8 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
+        # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
+        data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
         self._client_properties = copy.deepcopy(value)
 
@@ -286,7 +301,9 @@ class Parameters:
     def frame_max(self) -> int:
         """
         :returns: desired maximum AMQP frame size to use. Defaults to
-            `DEFAULT_FRAME_MAX`.
+            `DEFAULT_FRAME_MAX`. An inbound frame larger than the negotiated value closes the
+            connection; see
+            [`max_inbound_message_body_size`][pika.connection.Parameters.max_inbound_message_body_size].
 
         """
         return self._frame_max
@@ -309,6 +326,46 @@ class Parameters:
                 f'Max AMQP 0.9.1 Frame Size is {spec.FRAME_MAX_SIZE}, but got {value!r}'
             )
         self._frame_max = value
+
+    @property
+    def max_inbound_message_body_size(self) -> int:
+        """
+        The largest message body, in bytes, accepted from the broker: from 1 to
+        `MAX_INBOUND_MESSAGE_BODY_SIZE_LIMIT` (512 MiB), defaulting to
+        `DEFAULT_MAX_INBOUND_MESSAGE_BODY_SIZE` (64 MiB).
+
+        A message with a larger body closes the connection with
+        `pika.exceptions.MessageBodyTooLargeError`. Every message pika receives is checked,
+        including returned messages and `basic_get` replies.
+
+        A content header frame, which carries a message's properties, whose payload is larger than
+        this or `spec.FRAME_MAX_SIZE` (128 KiB), whichever is greater, closes the connection with
+        `pika.exceptions.FrameTooLargeError`. Any other frame is held to the negotiated
+        [`frame_max`][pika.connection.Parameters.frame_max] instead, and to
+        `spec.FRAME_MIN_SIZE` before `Connection.Tune` arrives; the limit is on the payload, 8
+        bytes less than the frame.
+
+        :returns: the limit in bytes
+        """
+        return self._max_inbound_message_body_size
+
+    @max_inbound_message_body_size.setter
+    def max_inbound_message_body_size(self, value: int) -> None:
+        """
+        :param value: the largest message body, in bytes, to accept from the broker, from 1 to
+            `MAX_INBOUND_MESSAGE_BODY_SIZE_LIMIT` (512 MiB), inclusive
+
+        """
+        if (not isinstance(value, numbers.Integral) or isinstance(value, bool)):
+            raise TypeError(
+                f'max_inbound_message_body_size must be an int, but got {value!r}'
+            )
+        if value < 1 or value > self.MAX_INBOUND_MESSAGE_BODY_SIZE_LIMIT:
+            raise ValueError(
+                'max_inbound_message_body_size must be from 1 to '
+                f'{self.MAX_INBOUND_MESSAGE_BODY_SIZE_LIMIT}, but got {value!r}'
+            )
+        self._max_inbound_message_body_size = value
 
     @property
     def heartbeat(self) -> int | Callable[[Connection, float], int] | None:
@@ -415,11 +472,14 @@ class Parameters:
         """
         :param value: interval between socket connection attempts;
             see also `connection_attempts`.
+        :raises ValueError: if *value* is NaN.
 
         """
         if not isinstance(value, numbers.Real):
             raise TypeError(
                 f'retry_delay must be a float or int, but got {value!r}')
+        if pika._utils.is_nan(value):
+            raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
         self._retry_delay = value
 
     @property
@@ -443,7 +503,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('socket_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'socket_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -474,7 +534,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('stack_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'stack_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -572,6 +632,7 @@ class ConnectionParameters(Parameters):
                  blocked_connection_timeout: DefaultT[float | None] = _DEFAULT,
                  client_properties: DefaultT[dict[str, Any] | None] = _DEFAULT,
                  tcp_options: DefaultT[dict[str, Any] | None] = _DEFAULT,
+                 max_inbound_message_body_size: DefaultT[int] = _DEFAULT,
                  **kwargs: Any) -> None:
         """
         Create a new ConnectionParameters instance.
@@ -614,6 +675,9 @@ class ConnectionParameters(Parameters):
             RabbitMQ via `Connection.StartOk` method. A `capabilities` dict is
             merged into pika's default capabilities rather than replacing them.
         :param tcp_options: None or a dict of TCP options to set for socket
+        :param max_inbound_message_body_size: The largest message body, in bytes, to accept
+            from the broker, from 1 to 512 MiB; see
+            [`Parameters.max_inbound_message_body_size`][pika.connection.Parameters.max_inbound_message_body_size]
         """
         super().__init__()
 
@@ -674,6 +738,10 @@ class ConnectionParameters(Parameters):
         if tcp_options is not self._DEFAULT:
             self.tcp_options = cast(Optional[Dict[str, Any]], tcp_options)
 
+        if max_inbound_message_body_size is not self._DEFAULT:
+            self.max_inbound_message_body_size = cast(
+                int, max_inbound_message_body_size)
+
         if kwargs:
             raise TypeError(f'unexpected kwargs: {kwargs!r}')
 
@@ -709,6 +777,8 @@ class URLParameters(Parameters):
             the broker's value is accepted. 0 turns heartbeat off.
         - locale:
             Override the default `en_US` locale value
+        - max_inbound_message_body_size:
+            The largest message body, in bytes, to accept from the broker
         - ssl_options:
             None for plaintext; for SSL: dict of public ssl context-related
             arguments that may be passed to `ssl.SSLSocket` as kwargs,
@@ -876,6 +946,18 @@ class URLParameters(Parameters):
         """
         self.locale = value
 
+    def _set_url_max_inbound_message_body_size(self, value: str) -> None:
+        """Deserialize and apply the corresponding query string arg
+        :param value: Raw query-string value to deserialize
+        """
+        try:
+            size = int(value)
+        except ValueError as exc:
+            raise ValueError(
+                f'Invalid max_inbound_message_body_size value {value!r}: {exc!r}'
+            )
+        self.max_inbound_message_body_size = size
+
     def _set_url_retry_delay(self, value: float) -> None:
         """Deserialize and apply the corresponding query string arg
         :param value: Raw query-string value to deserialize
@@ -927,19 +1009,22 @@ class URLParameters(Parameters):
             # https://docs.python.org/3/library/ssl.html#ssl.wrap_socket
             #
             # SSLContext.load_verify_locations(cafile=None, capath=None, cadata=None)
-            try:
-                opt_protocol = ssl.PROTOCOL_TLS_CLIENT
-            except AttributeError:
-                opt_protocol = ssl.PROTOCOL_TLSv1_2
-            if 'protocol' in opts:
-                opt_protocol = opts['protocol']
+            opt_protocol = opts.get('protocol', ssl.PROTOCOL_TLS_CLIENT)
 
             cxt = ssl.SSLContext(protocol=opt_protocol)
+            # Every protocol but PROTOCOL_TLS_CLIENT starts at CERT_NONE, so
+            # verify explicitly, as create_default_context does (#1828).
+            cxt.verify_mode = ssl.CERT_REQUIRED
+            cxt.check_hostname = True
 
             opt_cafile = opts.get('ca_certs') or opts.get('cafile')
             opt_capath = opts.get('ca_path') or opts.get('capath')
             opt_cadata = opts.get('ca_data') or opts.get('cadata')
-            cxt.load_verify_locations(opt_cafile, opt_capath, opt_cadata)
+            if opt_cafile or opt_capath or opt_cadata:
+                cxt.load_verify_locations(opt_cafile, opt_capath, opt_cadata)
+            else:
+                # The system CAs, as for an amqps URL without ssl_options.
+                cxt.load_default_certs()
 
             # SSLContext.load_cert_chain(certfile, keyfile=None, password=None)
             if 'certfile' in opts:
@@ -983,6 +1068,15 @@ class SSLOptions:
 
         self.context = context
         self.server_hostname = server_hostname
+
+    def __deepcopy__(self, memo: dict) -> SSLOptions:
+        """
+        Return this instance, so a deep copy of parameters shares it (#1845).
+
+        `ssl.SSLContext` cannot be copied, and pika does not modify the context or
+        `server_hostname`.
+        """
+        return self
 
 
 class Connection(abc.ABC):
@@ -1066,15 +1160,11 @@ class Connection(abc.ABC):
 
         # Set our configuration options
         if parameters is not None:
-            # NOTE: Work around inability to copy ssl.SSLContext contained in
-            # our SSLOptions; ssl.SSLContext fails to implement __getnewargs__
-            saved_ssl_options = parameters.ssl_options
-            parameters.ssl_options = None
-            try:
-                self.params = copy.deepcopy(parameters)
-                self.params.ssl_options = saved_ssl_options
-            finally:
-                parameters.ssl_options = saved_ssl_options
+            # SSLContext cannot be deep-copied, so the copy shares the caller's SSLOptions (gh-1842).
+            ssl_options = parameters.ssl_options
+            self.params = copy.deepcopy(parameters,
+                                        {id(ssl_options): ssl_options})
+            self.params.ssl_options = ssl_options
         else:
             self.params = ConnectionParameters()
 
@@ -1137,6 +1227,9 @@ class Connection(abc.ABC):
 
         # Negotiated server properties
         self.server_properties = None
+
+        # Until Connection.Tune, inbound frames are held to `spec.FRAME_MIN_SIZE`.
+        self._frame_max_tuned = False
 
         # Inbound buffer for decoding frames
         self._frame_buffer = bytearray()
@@ -1368,9 +1461,19 @@ class Connection(abc.ABC):
         use. Must be non-zero if you would like to specify but it is recommended that you let Pika
         manage the channel numbers.
 
+        A closed channel's number may be reused from its on-close callback while the connection
+        remains open; the old channel's remaining on-close callbacks still run.
+
         :param channel_number: The channel number to use, defaults to the next available.
         :param on_open_callback: The callback when the channel is opened. The callback will be
             invoked with the `Channel` instance as its only argument.
+        :raises InvalidChannelNumber: if *channel_number* is neither `None` nor an `int`, or is a
+            `bool`.
+        :raises ValueError: if a non-zero *channel_number* is outside 1 to
+            `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
+            without *channel_number*, the only free number within it belongs to a closed channel
+            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
@@ -1378,8 +1481,29 @@ class Connection(abc.ABC):
 
         validators.rpc_completion_callback(on_open_callback)
 
+        if channel_number is not None:
+            if (isinstance(channel_number, bool) or
+                    not isinstance(channel_number, int)):
+                raise exceptions.InvalidChannelNumber(channel_number)
+            # str() keys the channel's callbacks; an int subclass's str() and int() can lie.
+            channel_number = int.__index__(channel_number)
+
         if not channel_number:
             channel_number = self._next_channel_number()
+        elif not 1 <= channel_number <= pika.channel.MAX_CHANNELS:
+            raise ValueError(
+                f'channel_number must be between 1 and {pika.channel.MAX_CHANNELS}, '
+                f'but got {channel_number!r}')
+        elif (channel_number in self._channels and
+              not self._channels[channel_number].is_closed):
+            raise ValueError(
+                f'channel_number {channel_number} is already in use')
+        else:
+            self._check_free_channel()
+
+        existing = self._channels.get(channel_number)
+        if existing is not None:
+            existing._cleanup()
 
         self._channels[channel_number] = self._create_channel(
             channel_number, on_open_callback)
@@ -1618,8 +1742,7 @@ class Connection(abc.ABC):
         :param channel_number: The channel number for the callbacks
         """
         # This permits us to garbage-collect our reference to the channel
-        # regardless of whether it was closed by client or broker, and do so
-        # after all channel-close callbacks.
+        # regardless of whether it was closed by client or broker.
         self._channels[channel_number]._add_on_cleanup_callback(
             self._on_channel_cleanup)
 
@@ -1730,12 +1853,12 @@ class Connection(abc.ABC):
                 value.NAME, value.channel_number, self)
             return
 
-        self._channels[value.channel_number]._handle_content_frame(value)
+        if (isinstance(value, frame.Header) and
+                value.body_size > self.params.max_inbound_message_body_size):
+            raise exceptions.MessageBodyTooLargeError(
+                value.body_size, self.params.max_inbound_message_body_size)
 
-    def _ensure_closed(self) -> None:
-        """If the connection is not closed, close it."""
-        if self.is_open:
-            self.close()
+        self._channels[value.channel_number]._handle_content_frame(value)
 
     def _get_body_frame_max_length(self) -> int:
         """Calculate the maximum amount of bytes that can be in a body frame."""
@@ -1784,17 +1907,33 @@ class Connection(abc.ABC):
         """
         return isinstance(value, frame.ProtocolHeader)
 
-    def _next_channel_number(self) -> int:
-        """Return the next available channel number or raise an exception."""
+    def _check_free_channel(self) -> None:
+        """Raise `NoFreeChannels` if another channel would exceed the negotiated `channel_max`."""
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
-        if len(self._channels) >= limit:
+        if len(self._channels) < limit:
+            return
+        # A closed channel no longer counts: the broker frees it before sending CloseOk, or on
+        # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
+        in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
+        if in_use >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
                                             port=self.params.port)
 
-        for num in range(1, len(self._channels) + 1):
+    def _next_channel_number(self) -> int:
+        """
+        Return the lowest number within `channel_max` that no channel holds.
+
+        :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`, or a
+            closed channel whose close callbacks are still running holds the only free number.
+        """
+        self._check_free_channel()
+        limit = self.params.channel_max or pika.channel.MAX_CHANNELS
+        for num in range(1, min(limit, len(self._channels) + 1) + 1):
             if num not in self._channels:
                 return num
-        return len(self._channels) + 1
+        # Leave a closed holder's number to an explicit reuse from its own close callbacks.
+        raise exceptions.NoFreeChannels(host=self.params.host,
+                                        port=self.params.port)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """
@@ -2063,6 +2202,7 @@ class Connection(abc.ABC):
             self.params.channel_max, method_frame.method.channel_max)
         self.params.frame_max = Connection._negotiate_integer_value(
             self.params.frame_max, method_frame.method.frame_max)
+        self._frame_max_tuned = True
 
         if callable(self.params.heartbeat):
             ret_heartbeat = self.params.heartbeat(self,
@@ -2092,6 +2232,18 @@ class Connection(abc.ABC):
         # Send the Connection.Open RPC call for the vhost
         self._send_connection_open()
 
+    def _inbound_frame_limits(self) -> tuple[int, int]:
+        """Return the largest frame payload and content header payload, in bytes, to accept now."""
+        if self._frame_max_tuned:
+            frame_limit = self.params.frame_max - _FRAME_OVERHEAD
+        else:
+            frame_limit = spec.FRAME_MIN_SIZE - _FRAME_OVERHEAD
+        # RabbitMQ sends a header frame as large as the message's properties, whatever its
+        # frame_max; the floor keeps a small body limit from refusing ordinary properties.
+        header_limit = max(self.params.max_inbound_message_body_size,
+                           spec.FRAME_MAX_SIZE)
+        return frame_limit, header_limit
+
     def _on_data_available(self, data_in: bytes) -> None:
         """
         This is called by our Adapter, passing in the data from the socket.
@@ -2100,6 +2252,11 @@ class Connection(abc.ABC):
 
         :param data_in: The data that is available to read
         """
+        if isinstance(self._error, (exceptions.FrameTooLargeError,
+                                    exceptions.MessageBodyTooLargeError)):
+            # Transport teardown is asynchronous, so reads can still arrive; drop them.
+            return
+
         buffer = self._frame_buffer
         buffer += data_in
 
@@ -2114,14 +2271,31 @@ class Connection(abc.ABC):
         # when one read contains many frames.
         self._processing_frame_buffer = True
         offset = 0
+        tuned = self._frame_max_tuned
+        frame_limit, header_limit = self._inbound_frame_limits()
         try:
             while offset < len(buffer):
-                consumed_count, frame_value = frame.decode_frame(buffer, offset)
-                if not frame_value:
-                    break
-                offset += consumed_count
-                self.bytes_received += consumed_count
-                self._process_frame(frame_value)
+                if tuned is not self._frame_max_tuned:
+                    # Connection.Tune arrived in this read; later frames use its frame_max.
+                    tuned = self._frame_max_tuned
+                    frame_limit, header_limit = self._inbound_frame_limits()
+                try:
+                    consumed_count, frame_value = frame.decode_frame(
+                        buffer, offset, frame_limit, header_limit)
+                    if not frame_value:
+                        break
+                    offset += consumed_count
+                    self.bytes_received += consumed_count
+                    self._process_frame(frame_value)
+                except (exceptions.FrameTooLargeError,
+                        exceptions.MessageBodyTooLargeError) as error:
+                    # Ends the connection with this error as its reason, rather than letting the
+                    # adapter wrap it as a lost stream, and decodes nothing more.
+                    error.host = self.params.host
+                    error.port = self.params.port
+                    LOGGER.error('%r', error)
+                    self._terminate_stream(error)
+                    return
                 if self._frame_buffer is not buffer:
                     # A frame callback reset the connection state (e.g. stream
                     # terminated); leftover data is no longer relevant.
@@ -2198,9 +2372,13 @@ class Connection(abc.ABC):
             self._remove_callbacks(
                 0, [spec.Connection.Blocked, spec.Connection.Unblocked])
 
-        if not self._opened and isinstance(
+        cause = self._error.__cause__
+        # Guess from the state only when the peer ended the stream (no cause, an OSError, or a
+        # broker Close); a failure raised while handling a frame stays a StreamLostError (#1886).
+        peer_ended = cause is None or isinstance(cause, OSError)
+        if (not self._opened and peer_ended and isinstance(
                 self._error,
-            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker)):
+            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):
             # Heuristically deduce error based on connection state
             original_error = self._error
             deduced_error: Exception | None = None
@@ -2444,26 +2622,47 @@ class Connection(abc.ABC):
         :param method_frame: The method frame to send
         :param content: A content frame, which is tuple of properties and body.
         """
-        length = len(content[1])
+        self._output_marshaled_frames(
+            self._marshal_message(channel_number, method_frame, content))
+
+    def _marshal_message(
+            self, channel_number: int, method_frame: amqp_object.Method,
+            content: tuple[spec.BasicProperties, bytes]) -> list[bytes]:
+        """
+        Marshal a message's method, header and body frames without sending them.
+
+        Reads only the negotiated frame size, so it may run on any thread once the connection is
+        open.
+
+        :param channel_number: The channel number for the frames
+        :param method_frame: The method frame to send
+        :param content: A content frame, which is tuple of properties and body.
+        :returns: The marshaled frames, in sending order
+        """
+        body: bytes | memoryview
+        if type(content[1]) is bytes:
+            body = memoryview(content[1])
+            length = body.nbytes
+        else:
+            body = content[1]
+            length = len(body)
         marshaled_body_frames = []
 
-        # Note: we construct the Method, Header and Content objects, marshal them
-        # *then* output in case the marshaling operation throws an exception
+        # Marshal everything before any of it is output, so a marshaling error
+        # sends nothing.
         frame_method = frame.Method(channel_number, method_frame)
         frame_header = frame.Header(channel_number, length, content[0])
         marshaled_body_frames.append(frame_method.marshal())
         marshaled_body_frames.append(frame_header.marshal())
 
         if content[1]:
-            chunks = math.ceil(float(length) / self._body_max_length)
-            for chunk in range(chunks):
-                start = chunk * self._body_max_length
-                end = start + self._body_max_length
-                end = min(end, length)
-                frame_body = frame.Body(channel_number, content[1][start:end])
-                marshaled_body_frames.append(frame_body.marshal())
+            for start in range(0, length, self._body_max_length):
+                end = min(start + self._body_max_length, length)
+                fragment = body[start:end]
+                marshaled_body_frames.append(
+                    frame._marshal_body_frame(channel_number, fragment))
 
-        self._output_marshaled_frames(marshaled_body_frames)
+        return marshaled_body_frames
 
     def _set_connection_state(self, connection_state: int) -> None:
         """

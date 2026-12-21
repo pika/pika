@@ -351,6 +351,18 @@ class ExceptionTests(unittest.TestCase):
             "UnsupportedAMQPFieldException: Unsupported field kind <class 'int'>"
         )
 
+    def test_unsupported_field_text_leaves_out_earlier_headers(self):
+        properties = pika.spec.BasicProperties(headers={
+            'authorization': 'Bearer s3cr3t-token',
+            'bad': {1, 2}
+        })
+        with self.assertRaises(
+                exceptions.UnsupportedAMQPFieldException) as raised:
+            properties.encode()
+        for text in (str(raised.exception), repr(raised.exception)):
+            self.assertNotIn('s3cr3t', text)
+            self.assertIn("<class 'set'>", text)
+
     def test_channel_error_repr(self):
         self.assertEqual(
             repr(exceptions.ChannelError()),
@@ -368,11 +380,93 @@ class ExceptionTests(unittest.TestCase):
             'UnencodableDecimalError: decimal.Decimal value has no AMQP decimal '
             'representation: NaN')
 
+    def test_unencodable_float_error_repr(self):
+        self.assertEqual(
+            repr(exceptions.UnencodableFloatError(float('nan'))),
+            'UnencodableFloatError: float value is not finite, which RabbitMQ '
+            'cannot decode, or is a pika.data.Float beyond single precision: nan'
+        )
+
+    def test_unencodable_integer_error_names_an_int_subclass_by_its_stored_value(
+            self):
+
+        class Lying(int):
+
+            def __int__(self):
+                raise AssertionError('__int__ must not be called')
+
+        self.assertEqual(
+            str(exceptions.UnencodableIntegerError(Lying(300))),
+            'integer value is outside the range of its AMQP field-table type: '
+            'Lying(300)')
+
+    def test_unencodable_integer_error_repr(self):
+        self.assertEqual(
+            repr(exceptions.UnencodableIntegerError(128)),
+            'UnencodableIntegerError: integer value is outside the range of '
+            'its AMQP field-table type: 128')
+
     def test_unencodable_long_error_repr(self):
         self.assertEqual(
             repr(exceptions.UnencodableLongError(2**63)),
             'UnencodableLongError: integer value has no AMQP field-table '
             'representation (outside signed 64-bit): 9223372036854775808')
+
+    def test_unencodable_long_error_text_summarizes_a_huge_int(self):
+        # Past 4300 digits, str(int) raises ValueError on every patched Python (CVE-2020-10735).
+        error = exceptions.UnencodableLongError(10**5000)
+        self.assertEqual(
+            str(error), 'integer value has no AMQP field-table representation '
+            '(outside signed 64-bit): an int of 16610 bits')
+        self.assertEqual(repr(error), f'UnencodableLongError: {error}')
+
+    def test_encode_error_text_survives_missing_args(self):
+        for error, text in (
+            (exceptions.ShortStringTooLong(),
+             'AMQP Short String can contain up to 255 bytes'),
+            (exceptions.UnsupportedAMQPFieldException(),
+             'Unsupported field kind'),
+            (exceptions.UnsupportedAMQPFieldException([b'\x05Bearer s3cr3t']),
+             'Unsupported field kind'),
+        ):
+            with self.subTest(args=error.args):
+                self.assertEqual(str(error), text)
+                self.assertEqual(repr(error), f'{type(error).__name__}: {text}')
+
+    def test_encode_error_text_shows_an_int_whole_or_summarizes_it(self):
+        for value in (10**300 - 1, -(10**300 - 1)):
+            with self.subTest(sign=value > 0):
+                self.assertTrue(
+                    str(exceptions.UnencodableLongError(value)).endswith(
+                        str(value)))
+        self.assertTrue(
+            str(exceptions.UnencodableLongError(
+                10**300)).endswith('an int of 997 bits'))
+        self.assertTrue(
+            str(exceptions.ShortStringTooLong('x' * 301)).endswith('x' * 300 +
+                                                                   '...'))
+
+    def test_encode_error_text_survives_a_value_too_large_to_print(self):
+
+        class Unprintable:
+
+            def __str__(self):
+                raise ValueError('Exceeds the limit (4300 digits)')
+
+        error = exceptions.UnencodableDecimalError(Unprintable())
+        self.assertTrue(str(error).endswith('a Unprintable too large to print'))
+        self.assertEqual(repr(error), f'UnencodableDecimalError: {error}')
+
+    def test_unencodable_value_text_is_bounded(self):
+        for error in (
+                exceptions.UnencodableDecimalError(
+                    decimal.Decimal((0, (1,) * 100000, 0))),
+                exceptions.ShortStringTooLong(b'x' * 100000),
+        ):
+            with self.subTest(type(error).__name__):
+                self.assertLess(len(str(error)), 400)
+                self.assertEqual(repr(error),
+                                 f'{type(error).__name__}: {error}')
 
     def test_unencodable_timestamp_error_repr(self):
         value = datetime.datetime(1969, 12, 31, tzinfo=datetime.timezone.utc)

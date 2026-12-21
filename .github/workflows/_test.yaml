@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: ${{ inputs.allow-prereleases }}
@@ -68,15 +68,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $rmq = (gh release view --repo rabbitmq/rabbitmq-server --json tagName --jq '.tagName | ltrimstr("v")')
-          if (-Not $rmq) { throw 'could not resolve RabbitMQ version' }
-          $otp_table = (gh api 'repos/erlang/otp/contents/otp_versions.table' -H 'Accept: application/vnd.github.raw')
-          $otp = ($otp_table -split "`n" `
-              | Select-String -Pattern '^OTP-27\.' `
-              | ForEach-Object { ($_.Line -split '\s+')[0] -replace '^OTP-','' } `
-              | Sort-Object -Property { [version]$_ } `
-              | Select-Object -Last 1)
-          if (-Not $otp) { throw 'could not resolve Erlang 27 version' }
+          . ./.ci/windows/versions.ps1
+          $rmq = Get-LatestRabbitMQVersion
+          $otp = Get-LatestErlang27Version
           "rabbitmq=$rmq" >> $env:GITHUB_OUTPUT
           "erlang=$otp"   >> $env:GITHUB_OUTPUT
           Write-Host "rabbitmq=$rmq erlang=$otp"
@@ -116,7 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           allow-prereleases: ${{ inputs.allow-prereleases }}

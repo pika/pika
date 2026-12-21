@@ -13,7 +13,7 @@ pika is a pure-Python implementation of the AMQP 0-9-1 protocol.
 ```
 pika/                   # library source
 pika/adapters/          # connection adapters (asyncio, blocking, gevent,
-                        #   select, tornado, twisted)
+                        #   select, thread_safe, tornado, twisted)
 pika/adapters/utils/    # adapter internals (io_services_utils, nbio_interface,
                         #   connection_workflow, selector_ioloop_adapter)
 pika/spec.py            # auto-generated AMQP spec (see below)
@@ -23,6 +23,7 @@ tests/typing/           # type-checker fixtures (checked by hatch run typecheck)
 utils/codegen.py        # code generator for pika/spec.py
 utils/regen_spec.py     # regenerate/verify pika/spec.py (hatch run spec-regen)
 utils/measure_close_loss.py  # reproduces the close-loss figures in the docs
+utils/benchmark_prefilled_drain.py  # compares two pika sources draining a prefilled queue
 .ci/                    # release and docs helpers, plus the CI broker configs
 .ci/release.py          # the release CLI: one operation per step (see RELEASE.md)
 .ci/docs_site.py        # docs-site deploy helper (alias policy, verification)
@@ -31,6 +32,7 @@ utils/measure_close_loss.py  # reproduces the close-loss figures in the docs
 .ci/tag_release.py      # tag preconditions, before and after the push
 .ci/smoke_test.py       # post-publish check against a live broker
 .ci/docs_check.py       # post-build check for unrendered markup in `site/`
+.ci/run_examples.py     # runs every example against a live broker
 docs/                   # the mkdocs source tree; `site/` is what publishes
 docs/internal/          # long-form notes, excluded from the site (see below)
 examples/               # usage examples
@@ -43,7 +45,7 @@ Record each piece of rationale once and link to it from elsewhere.
 
 These rules govern text a change adds or edits. Existing text is in scope only
 for a dedicated cleanup pass, and such a pass states which pull requests it
-covers. This file is the first such pass, over itself.
+covers.
 
 ### Pull requests, commits, and replies
 
@@ -131,7 +133,7 @@ not follow from the steps.
 
 ```python
 # Same value on POSIX, different on Windows, so both have to be checked.
-_TRY_IO_AGAIN_SOCK_ERROR_CODES = (errno.EAGAIN, errno.EWOULDBLOCK)
+TRY_IO_AGAIN_SOCK_ERROR_CODES = (errno.EAGAIN, errno.EWOULDBLOCK)
 ```
 
 ### Prose style
@@ -170,7 +172,7 @@ Read the relevant page before changing that area.
 
 - `docs/internal/release.md` - how a release is driven and verified, the designs that were tried and rejected, why `RELEASE.md` states only the procedure, and the two known gaps.
 - `docs/internal/docs-site.md` - runbooks for the published site that are not part of cutting a release: standing it up, the ReadTheDocs redirects, rebuilding `gh-pages`, and pruning pre-release versions.
-- `docs/internal/thread-safe-connection.md` - how `pika.Connection` dispatches callbacks, the back-pressure that bounds it, the broker measurements behind the publisher-confirm contract, and what a close guarantees: the cancel-drain-close order, why every wait is bounded by liveness rather than a clock, and where this diverges from the Java client.
+- `docs/internal/thread-safe-connection.md` - how `pika.Connection` dispatches callbacks, the back-pressure that bounds it and its publishers, the broker measurements behind the publisher-confirm contract, and what a close guarantees: the cancel-drain-close order, why every wait is bounded by liveness rather than a clock, and where this diverges from the Java client.
 
 ## Code style
 
@@ -179,6 +181,12 @@ Read the relevant page before changing that area.
 - Docstring formatter:
   [docformatter](https://github.com/PyCQA/docformatter), configured in
   `pyproject.toml`. Run `hatch run docfmt-check`.
+- Markdown formatter: [mdformat](https://mdformat.readthedocs.io/) with the
+  mkdocs, GFM, footnote and front matter plugins, configured in
+  `.mdformat.toml`. `hatch run mdfmt-check` checks, `hatch run mdfmt` formats
+  in place. Its validation compares CommonMark renderings, not the
+  Python-Markdown one mkdocs uses, so diff `site/` before and after a reformat
+  under `docs/`.
 - Linter: [ruff](https://docs.astral.sh/ruff/), configured in
   `pyproject.toml`. Verify with `hatch run lint-check` rather than `lint`, so
   you read the same result CI will.
@@ -211,17 +219,17 @@ Read the relevant page before changing that area.
   directory cannot be taken back. `.ci/docs_check.py` is also run directly, by
   `docs.yaml`, but it only reads `site/` and reports, so it changes nothing.
 - Use single quotes for strings unless the string contains a single quote.
-- No trailing whitespace. Check before committing; nothing gates it in markdown.
+- No trailing whitespace.
 - No hard-wrap in markdown: one line per paragraph and per list item, however
   long, in every `.md` file and in every GitHub-rendered body (pull request and
   issue bodies, comments). Commit message bodies are the exception and wrap at
   72, per the Git conventions below. Line breaks that are syntax rather than
   prose stay put: a table, a fenced or indented code block, raw HTML, YAML
-  front matter, the indented body under a `:::` or `!!!` directive, and the
-  list-and-rule block atop `.github/ISSUE_TEMPLATE.md`, whose `<hr>` vanishes
-  when those lines are joined. This file is exempt. In `HISTORY.md` the 1.0.0
-  and older entries stay as written; 1.0.1 upward is already unwrapped, and so
-  is everything `.ci/changelog.py` generates. Nothing gates any of it.
+  front matter, and the indented body under a `:::` or `!!!` directive. This
+  file is exempt. In `HISTORY.md` the 1.0.0 and older entries stay as written;
+  1.0.1 upward is already unwrapped, and so is everything `.ci/changelog.py`
+  generates. `mdfmt-check` gates both rules except in this file and
+  `HISTORY.md`, which it skips; nothing can gate a GitHub body.
 
 ## Auto-generated code
 
@@ -263,19 +271,22 @@ Read the file for detail.
   the modern and legacy matrices, builds the docs, gates on
   `tests-passed`, and publishes the `dev` docs.
 - `_test.yaml` - the matrix itself, Linux and Windows crossed with each Python
-  version and TLS on and off; `workflow_call` only. macOS runs as a separate
-  non-blocking job in `main.yaml`.
+  version and TLS on and off; `workflow_call` only.
+- `macos.yaml` - the macOS leg, weekly and on `workflow_dispatch`; never
+  gates a merge. Why and how to dispatch it: `.ci/README.md`.
 - `yapf.yaml`, `lint.yaml`, `mypy.yaml` - the style and type gates, pinned to
-  Python 3.10. `mypy.yaml` runs a three-OS matrix and needs `tornado` and
-  `twisted` installed so mypy can resolve the optional-dependency types; pruning
-  them from the env breaks `typecheck`.
+  Python 3.10. `mypy.yaml` runs on Linux and Windows, plus a Linux leg with
+  `--platform darwin`. It needs `tornado` and `twisted` installed so mypy can
+  resolve the optional-dependency types; pruning them from the env breaks
+  `typecheck`.
+- `examples`, a job in `main.yaml` - runs every example against the Linux
+  broker with `PIKA_CI_EXAMPLES=true`. It is in the `tests-passed` needs list.
 - `codegen.yaml` - `spec-check`, not path-filtered, for two reasons: a skipped
   path-filtered job never reports to a required status check, and running
   unconditionally also catches a hand-edited `spec.py`.
 - `docs.yaml` - `hatch run docs:build`; `workflow_call` only.
 - `deploy-docs.yaml` - manual entry point for publishing the site. The
-  automated paths do not go through it, whatever `_deploy-docs.yaml`'s header
-  comment says.
+  automated paths call `_deploy-docs.yaml` directly.
 - `validate-docs-deploy`, a job in `main.yaml` - exercises the publish path on
   every pull request without pushing, and is in the `tests-passed` needs list,
   so it can fail a pull request from `_deploy-docs.yaml` rather than from
@@ -301,6 +312,7 @@ Read the file for detail.
 hatch run unit      # unit tests only, no broker needed
 hatch run test      # everything; needs RabbitMQ on localhost
 hatch run rabbitmq  # start a broker in Docker
+hatch run examples:check  # every example; broker in examples/README.md
 ```
 
 Tests run in parallel via `pytest-xdist` (`-n auto --dist=loadscope`).
@@ -323,10 +335,6 @@ parallelism.
 
 - `pika/_utils.py` holds internal platform and socket utilities used across the
   adapters and connection internals.
-- `_TRY_IO_AGAIN_SOCK_ERROR_CODES` is defined in both
-  `pika/adapters/select_connection.py` and
-  `pika/adapters/utils/io_services_utils.py`. Keep the two in sync, and always
-  check both errno values.
 - `pika/adapters/twisted_connection.py` and
   `pika/adapters/tornado_connection.py` depend on optional third-party
   libraries. Their `type: ignore` comments are only valid when those libraries

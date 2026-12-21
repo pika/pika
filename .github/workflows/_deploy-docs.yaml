@@ -12,8 +12,9 @@ name: pika docs deploy (reusable)
 # the one decision that must not be wrong: a pre-release that takes the `latest`
 # alias sends every reader to an unreleased version.
 #
-# Invoked via `workflow_call`; never triggered directly. `deploy-docs.yaml` is
-# the entry point for a `main` push and for a manual deploy.
+# Invoked via `workflow_call`; never triggered directly. `main.yaml` calls it
+# for the `dev` docs and the pull-request check, `release.yaml` for a release,
+# and `deploy-docs.yaml` for a manual deploy.
 
 on:
   workflow_call:
@@ -88,7 +89,7 @@ jobs:
           # version, which fails at the push as a non-fast-forward.
           fetch-depth: 0
 
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
           cache: pip

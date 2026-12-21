@@ -10,6 +10,7 @@ real AMQP frame exchange, and real concurrent threads.
 """
 
 import contextlib
+import struct
 import threading
 import time
 import unittest
@@ -41,6 +42,45 @@ class ThreadSafeTestCaseBase(unittest.TestCase):
     @staticmethod
     def _unique_queue():
         return f'tsc-test-{uuid.uuid4().hex}'
+
+
+class TestNarrowHeaderTypesAreAcceptedByTheBroker(ThreadSafeTestCaseBase):
+
+    def test(self):
+        headers = {
+            'b': pika.data.ShortShortInt(-128),
+            'B': pika.data.ShortShortUInt(255),
+            's': pika.data.ShortInt(-32768),
+            'u': pika.data.ShortUInt(65535),
+            'i': pika.data.LongUInt(4294967295),
+            'l': pika.data.LongLong(-1),
+            'f': pika.data.Float(0.1),
+        }
+        ch = self._connect().channel()
+        queue = ch.queue_declare(queue='', exclusive=True).method.queue
+        ch.basic_publish(exchange='',
+                         routing_key=queue,
+                         body=b'',
+                         properties=pika.BasicProperties(headers=headers))
+
+        method, properties, _ = ch.basic_get(queue, auto_ack=True)
+
+        self.assertIsNotNone(method, 'the broker did not route the message')
+        # 0.1 survives only as a double, so the single it returns shows `f` was sent.
+        single = struct.unpack('>f', struct.pack('>f', 0.1))[0]
+        self.assertEqual(properties.headers, dict(headers, f=single))
+        self.assertEqual(
+            {
+                key: type(value) for key, value in properties.headers.items()
+            }, {
+                'b': int,
+                'B': int,
+                's': int,
+                'u': int,
+                'i': int,
+                'l': pika.data.LongLong,
+                'f': float,
+            })
 
 
 class TestBasicLifecycle(ThreadSafeTestCaseBase):
@@ -231,6 +271,82 @@ class TestConcurrentPublishAndConsume(ThreadSafeTestCaseBase):
         assert_all_consumed()
 
         ch.basic_cancel(consumer_tag)
+
+
+class TestConcurrentCancelsReturnTheirOwnCancelOk(ThreadSafeTestCaseBase):
+
+    def test(self):
+        ch = self._connect().channel()
+        for _ in range(5):
+            queue = ch.queue_declare(queue='', exclusive=True).method.queue
+            tags = [ch.basic_consume(queue, lambda *_: None) for _ in range(8)]
+            self.assertEqual(self._cancel_at_once(ch, tags),
+                             {tag: tag for tag in tags})
+
+    def _cancel_at_once(self, ch, tags):
+        replies = {}
+        barrier = threading.Barrier(len(tags))
+
+        def cancel(tag):
+            barrier.wait()
+            try:
+                replies[tag] = ch.basic_cancel(tag).method.consumer_tag
+            except Exception as exc:
+                replies[tag] = repr(exc)
+
+        threads = [threading.Thread(target=cancel, args=(tag,)) for tag in tags]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=BLOCKING_CALL_TIMEOUT)
+        self.assertEqual([t.name for t in threads if t.is_alive()], [])
+        return replies
+
+
+class TestCancelOfAGoneTagReturnsTheBrokersCancelOk(ThreadSafeTestCaseBase):
+
+    def test_a_tag_already_cancelled(self):
+        ch = self._connect().channel()
+        queue = ch.queue_declare(queue='', exclusive=True).method.queue
+        tag = ch.basic_consume(queue, lambda *_: None)
+        ch.basic_cancel(tag)
+
+        self.assertEqual(
+            ch.basic_cancel(tag,
+                            timeout=BLOCKING_CALL_TIMEOUT).method.consumer_tag,
+            tag)
+
+    def test_a_tag_never_known(self):
+        ch = self._connect().channel()
+
+        self.assertEqual(
+            ch.basic_cancel('never-consumed',
+                            timeout=BLOCKING_CALL_TIMEOUT).method.consumer_tag,
+            'never-consumed')
+
+    def test_two_threads_cancelling_one_tag(self):
+        ch = self._connect().channel()
+        queue = ch.queue_declare(queue='', exclusive=True).method.queue
+        tag = ch.basic_consume(queue, lambda *_: None)
+        replies = []
+        barrier = threading.Barrier(2)
+
+        def cancel():
+            barrier.wait()
+            try:
+                replies.append(
+                    ch.basic_cancel(
+                        tag, timeout=BLOCKING_CALL_TIMEOUT).method.consumer_tag)
+            except Exception as exc:
+                replies.append(repr(exc))
+
+        threads = [threading.Thread(target=cancel) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=BLOCKING_CALL_TIMEOUT * 2)
+        self.assertEqual([t.name for t in threads if t.is_alive()], [])
+        self.assertEqual(replies, [tag, tag])
 
 
 class TestBrokerDropBlockedInChannel(ThreadSafeTestCaseBase):
@@ -539,6 +655,17 @@ class TestAddCallbackThreadsafeAfterClose(ThreadSafeTestCaseBase):
             conn.add_callback_threadsafe(called.set)
 
         self.assertFalse(called.is_set())
+
+
+class TestCloseReleasesTheIOLoopInterruptSockets(ThreadSafeTestCaseBase):
+    """The IOLoop's interrupt socket pair is closed by close(), not by the garbage collector."""
+
+    def test(self):
+        conn = self._connect()
+        poller = conn._connection.ioloop._poller
+        pair = poller._r_interrupt, poller._w_interrupt
+        conn.close()
+        self.assertEqual([sock.fileno() for sock in pair], [-1, -1])
 
 
 class TestContextManager(ThreadSafeTestCaseBase):

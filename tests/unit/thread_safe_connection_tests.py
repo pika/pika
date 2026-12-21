@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import socket
 import threading
 import time
 import traceback
@@ -9,24 +10,31 @@ import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
 
-from pika import frame, spec
+from pika import ConnectionParameters, exceptions, frame, spec
+from pika.adapters.select_connection import _PollerBase
 from pika.adapters.thread_safe_connection import (
     _CLOSE_HANDSHAKE_FLOOR,
     DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
     Channel,
     Connection,
     _BoundedWorkPool,
+    _GateState,
+    _pool_owner_gate,
+    _PublishGate,
     _reraisable,
     _submit_or_terminate,
     _validate_shutdown_drain_timeout,
     _with_close_traceback,
 )
+from pika.channel import Channel as _AsyncChannel
+from pika.connection import Connection as _AsyncConnection
 from pika.exceptions import (
     AMQPConnectionError,
     ConnectionClosedByClient,
     ConnectionWrongStateError,
     WorkQueueFullError,
 )
+from tests.misc.test_utils import retry_assertion
 
 #: Stand-in owner for pools built without a `Connection`.  Module level so the
 #: pool's weak reference stays live for the test's duration.
@@ -48,8 +56,7 @@ def _wire_cancel(wrapper,
     its whole budget.
 
     :param answer: confirm each cancel at once; pass False and call ``raw_ch.complete(tag)``.
-    :param sends: pass False for a `basic_cancel` that returns without sending, which the real one
-        does for a tag it no longer knows.
+    :param sends: pass False for a `basic_cancel` that returns without sending.
     """
     wrapper._schedule_unchecked.side_effect = lambda cb: cb()
     wrapper._ioloop_thread.is_alive.return_value = True
@@ -81,6 +88,24 @@ def _wire_cancel(wrapper,
 def _cancel_ok(consumer_tag):
     """A Basic.CancelOk frame for *consumer_tag*, as the broker would send."""
     return frame.Method(1, spec.Basic.CancelOk(consumer_tag=consumer_tag))
+
+
+def _marshal(channel_number, method, content):
+    """`Connection._marshal_message` with the default body frame size."""
+    stand_in = type('StandIn', (), {'_body_max_length': 131072 - 8})()
+    return _AsyncConnection._marshal_message(stand_in, channel_number, method,
+                                             content)
+
+
+def _marshal_publish(*args):
+    """The raw `Channel._marshal_publish` on channel 1 of a stand-in connection."""
+    connection = type('StandIn', (), {})()
+    connection._marshal_message = _marshal
+    channel = type('StandIn', (), {
+        'channel_number': 1,
+        'connection': connection
+    })()
+    return _AsyncChannel._marshal_publish(channel, *args)
 
 
 class SubmitOrTerminateTests(unittest.TestCase):
@@ -243,19 +268,272 @@ class CloseTracebackHelperTests(unittest.TestCase):
             _reraisable(own, reason, reason.__traceback__).__traceback__)
 
 
+def _admit(gate, nbytes=10, wait=True, owner=None):
+    """Admit a publish; return whether it was admitted."""
+    return gate.admit(nbytes, wait, owner)
+
+
+def _admit_in_thread(gate, nbytes=10, owner=None):
+    """Call `_admit` on a new thread; return the thread and a list that gets its result."""
+    result = []
+    thread = threading.Thread(
+        target=lambda: result.append(_admit(gate, nbytes, owner=owner)),
+        daemon=True)
+    thread.start()
+    return thread, result
+
+
+def _wait_for_waiters(gate, count=1, timeout=5.0):
+    """Wait until *count* callers are blocked in *gate*, failing after *timeout*."""
+    deadline = time.monotonic() + timeout
+    while sum(gate._waiters.values()) < count:
+        if time.monotonic() > deadline:
+            raise AssertionError(f'{count} waiter(s) never blocked')
+        time.sleep(0.001)
+
+
+class PublishGateTests(unittest.TestCase):
+    """`_PublishGate` bounds the publishes accepted but not yet sent (#1859)."""
+
+    def assert_admitted(self, thread, result, expected=True):
+        thread.join(timeout=5)
+        self.assertFalse(thread.is_alive(), 'admit() never returned')
+        self.assertEqual(result, [expected])
+
+    def test_admits_below_the_limit_without_waiting(self):
+        gate = _PublishGate(100)
+        self.assertTrue(_admit(gate, 99))
+        self.assertEqual(gate.pending(), (1, 99))
+
+    def test_a_body_larger_than_the_limit_is_admitted_when_nothing_is_pending(
+            self):
+        gate = _PublishGate(100)
+        self.assertTrue(_admit(gate, 1000))
+
+    def test_waits_at_the_limit_until_a_publish_is_handed_over(self):
+        gate = _PublishGate(100)
+        gate._RECHECK_INTERVAL = 60  # only a wakeup can release the waiter in time
+        _admit(gate, 100)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        self.assertEqual(result, [])
+        gate.handed(100)
+        self.assert_admitted(thread, result)
+        self.assertEqual(gate.pending(), (1, 10))
+
+    def test_a_waiter_is_woken_only_once_half_the_limit_has_drained(self):
+        gate = _PublishGate(100)
+        gate._RECHECK_INTERVAL = 60  # only a wakeup can release the waiter in time
+        _admit(gate, 40)
+        _admit(gate, 60)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        with patch.object(gate, '_wake', wraps=gate._wake) as wake:
+            gate.handed(40)  # 60 left: above half the limit
+            wake.assert_not_called()
+            gate.handed(60)  # 0 left
+            wake.assert_called_once_with()
+        self.assert_admitted(thread, result)
+
+    def test_waits_while_writing_is_paused_until_resumed(self):
+        gate = _PublishGate(100)
+        gate._RECHECK_INTERVAL = 60  # only a wakeup can release the waiter in time
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.set_writing_paused(False)
+        self.assert_admitted(thread, result)
+
+    def test_does_not_wait_when_told_not_to(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        _admit(gate, 100, wait=False)
+        self.assertTrue(_admit(gate, 10, wait=False))
+        self.assertEqual(gate.pending(), (2, 110))
+
+    def test_a_waiter_leaves_no_entry_behind(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.set_writing_paused(False)
+        self.assert_admitted(thread, result)
+        self.assertEqual(dict(gate._waiters), {})
+
+    def test_releases_a_pool_worker_while_the_ioloop_is_blocked(self):
+        gate = _PublishGate(100)
+        gate._RECHECK_INTERVAL = 60  # only a wakeup can release the waiter in time
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate, owner=gate)
+        _wait_for_waiters(gate)
+        with gate.ioloop_blocked():
+            self.assert_admitted(thread, result)
+
+    def test_releases_a_worker_while_its_own_ioloop_is_blocked(self):
+        # A consumer on one connection publishing on another (#1872).
+        gate, own = _PublishGate(100), _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate, owner=own)
+        _wait_for_waiters(gate)
+        with own.ioloop_blocked():
+            self.assert_admitted(thread, result)
+
+    def test_never_holds_another_connections_ioloop_thread(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        # Counted as a publisher, not on the IOLoop-only counters.
+        self.assertEqual((gate._admitted_bytes, gate._ioloop_bytes), (10, 0))
+        gate.start_closing()
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        gate.reject_waiters()
+        self.assertTrue(gate.admit(10, True, None, held=False))
+        gate.close()
+        self.assertFalse(gate.admit(10, True, None, held=False))
+
+    def test_holds_a_worker_while_only_another_ioloop_is_blocked(self):
+        gate, own = _PublishGate(100), _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate, owner=own)
+        _wait_for_waiters(gate)
+        with gate.ioloop_blocked():
+            thread.join(timeout=0.3)
+            self.assertTrue(thread.is_alive())
+        gate.set_writing_paused(False)
+        self.assert_admitted(thread, result)
+
+    def test_keeps_holding_other_threads_while_the_ioloop_is_blocked(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        with gate.ioloop_blocked():
+            thread.join(timeout=0.1)
+            self.assertTrue(thread.is_alive())
+        gate.set_writing_paused(False)
+        self.assert_admitted(thread, result)
+
+    def test_a_worker_waits_again_once_the_ioloop_is_unblocked(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        with gate.ioloop_blocked():
+            pass
+        thread, result = _admit_in_thread(gate, owner=gate)
+        _wait_for_waiters(gate)
+        gate.set_writing_paused(False)
+        self.assert_admitted(thread, result)
+
+    def test_closing_refuses_new_publishes_and_admits_those_waiting(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.start_closing()
+        self.assertFalse(_admit(gate))
+        gate.set_writing_paused(False)
+        self.assert_admitted(thread, result)
+
+    def test_wait_for_waiters_returns_once_they_are_admitted(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.start_closing()
+        resumer = threading.Timer(0.05, lambda: gate.set_writing_paused(False))
+        resumer.start()
+        self.addCleanup(resumer.cancel)
+        gate.wait_for_waiters(time.monotonic() + 5)
+        self.assert_admitted(thread, result)
+
+    def test_waiters_still_blocked_at_the_deadline_are_refused(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.start_closing()
+        gate.wait_for_waiters(time.monotonic() + 0.05)
+        self.assert_admitted(thread, result, expected=False)
+        self.assertEqual(gate.pending(), (0, 0))
+
+    def test_reject_waiters_refuses_them_at_once(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.start_closing()
+        gate.reject_waiters()
+        self.assert_admitted(thread, result, expected=False)
+
+    def test_ioloop_side_calls_never_block_on_the_publishers_locks(self):
+        """A publisher lock left held by an interrupted thread must not stall the IOLoop (#1862)."""
+        gate = _PublishGate(100)
+        _admit(gate, 10)
+        done = threading.Event()
+
+        def ioloop_side():
+            gate.handed(10)
+            gate.set_writing_paused(True)
+            gate.set_writing_paused(False)
+            with gate.ioloop_blocked():
+                pass
+            gate.close()
+            done.set()
+
+        with gate._admit_lock, gate._cond:
+            gate._waiters[0] += 1  # so the calls try to wake someone
+            thread = threading.Thread(target=ioloop_side, daemon=True)
+            thread.start()
+            self.assertTrue(done.wait(timeout=5),
+                            'an IOLoop-side call blocked on a publisher lock')
+        thread.join(timeout=5)
+
+    def test_a_waiter_proceeds_when_its_wakeup_could_not_be_delivered(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        with gate._cond:
+            gate.set_writing_paused(False)  # cannot notify: the lock is held
+        self.assert_admitted(thread, result)
+
+    def test_a_publish_counted_in_after_the_close_is_taken_back(self):
+        """Otherwise the close's exit-path report would have missed it."""
+        gate = _PublishGate(100)
+        gate._state = _GateState.CLOSED  # as if the close ran between the check and the count
+        self.assertFalse(gate._count_in(10))
+        self.assertEqual(gate.pending(), (0, 0))
+
+    def test_the_state_only_moves_forward(self):
+        gate = _PublishGate(100)
+        gate.close()
+        gate.reject_waiters()
+        gate.start_closing()
+        self.assertFalse(_admit(gate, wait=False))
+
+    def test_close_refuses_waiters_and_new_publishes(self):
+        gate = _PublishGate(100)
+        gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(gate)
+        _wait_for_waiters(gate)
+        gate.close()
+        self.assert_admitted(thread, result, expected=False)
+        self.assertFalse(_admit(gate, wait=False))
+
+
 class BoundedWorkPoolTests(unittest.TestCase):
     """Tests for the bounded work queue backing the dispatch pools."""
 
     def _make_blocked_pool(self,
                            maxsize,
-                           put_timeout=DEFAULT_WORK_QUEUE_PUT_TIMEOUT):
+                           put_timeout=DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
+                           owner=STANDALONE):
         """Return (pool, release) where the pool's worker is stuck in its first work item until
         *release* is set.
         """
         pool = _BoundedWorkPool(maxsize=maxsize,
                                 put_timeout=put_timeout,
                                 thread_name='test-pool',
-                                owner=STANDALONE)
+                                owner=owner)
         release = threading.Event()
         started = threading.Event()
 
@@ -298,6 +576,35 @@ class BoundedWorkPoolTests(unittest.TestCase):
         release.set()
         self.assertTrue(submitted.wait(timeout=5))
         producer.join(timeout=5)
+        pool.shutdown(wait=True)
+
+    def test_a_blocked_submit_marks_the_ioloop_blocked_for_the_publish_gate(
+            self):
+        """
+        While submit() waits for room, a publisher on a pool worker must not wait for the IOLoop.
+
+        That worker is what makes the room, so holding it would deadlock the two (#1859).
+        """
+        owner = type('GatedOwner', (), {})()
+        owner._publish_gate = _PublishGate(100)
+        pool, release = self._make_blocked_pool(maxsize=1, owner=owner)
+        pool.submit(lambda: None)  # fills the queue
+        self.assertEqual(
+            owner._publish_gate._ioloop_blocked, 0,
+            'a submit that did not wait marked the IOLoop blocked')
+        producer = threading.Thread(target=pool.submit,
+                                    args=(lambda: None,),
+                                    daemon=True)
+        producer.start()
+        deadline = time.monotonic() + 5
+        while owner._publish_gate._ioloop_blocked != 1:
+            self.assertLess(time.monotonic(), deadline,
+                            'the blocked submit never marked the IOLoop')
+            time.sleep(0.001)
+        release.set()
+        producer.join(timeout=5)
+        self.assertFalse(producer.is_alive())
+        self.assertEqual(owner._publish_gate._ioloop_blocked, 0)
         pool.shutdown(wait=True)
 
     def test_shutdown_drains_pending_work(self):
@@ -761,6 +1068,7 @@ class ChannelTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -773,6 +1081,8 @@ class ChannelTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        # A real gate, since a mock's admit() would never queue the publish.
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_invalid_callbacks_are_rejected_before_scheduling(self):
@@ -801,7 +1111,7 @@ class ChannelTests(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     ch.basic_publish('', 'queue', b'body', on_publish=value)
                 wrapper._schedule_unchecked.assert_not_called()
-                raw_ch.basic_publish.assert_not_called()
+                raw_ch._publish_marshaled.assert_not_called()
 
     def test_cached_confirm_rejects_invalid_callback(self):
         ch, _raw_ch, wrapper = self._make_channel()
@@ -818,25 +1128,75 @@ class ChannelTests(unittest.TestCase):
     def test_basic_publish_does_not_call_raw_channel_directly(self):
         ch, raw_ch, _wrapper = self._make_channel()
         ch.basic_publish(exchange='ex', routing_key='rk', body=b'hello')
-        raw_ch.basic_publish.assert_not_called()
+        raw_ch._publish_marshaled.assert_not_called()
 
     def test_basic_publish_callback_calls_raw_channel(self):
         ch, raw_ch, wrapper = self._make_channel()
+        props = spec.BasicProperties(headers={'k': 'v'})
         ch.basic_publish(exchange='ex',
                          routing_key='rk',
                          body=b'msg',
-                         properties='props',
+                         properties=props,
                          mandatory=True)
         # Extract and invoke the scheduled callback manually
         scheduled_cb = wrapper._schedule_unchecked.call_args[0][0]
         scheduled_cb()
-        raw_ch.basic_publish.assert_called_once_with(
-            exchange='ex',
-            routing_key='rk',
-            body=b'msg',
-            properties='props',
-            mandatory=True,
-        )
+        raw_ch._publish_marshaled.assert_called_once_with(
+            _marshal(
+                1,
+                spec.Basic.Publish(exchange='ex',
+                                   routing_key='rk',
+                                   mandatory=True), (props, b'msg')))
+
+    def test_properties_are_encoded_when_published_not_when_sent(self):
+        ch, raw_ch, wrapper = self._make_channel()
+        props = spec.BasicProperties(headers={'n': 1})
+        ch.basic_publish(exchange='',
+                         routing_key='rk',
+                         body=b'msg',
+                         properties=props)
+        props.headers['n'] = 2
+        wrapper._schedule_unchecked.call_args[0][0]()
+        sent = raw_ch._publish_marshaled.call_args[0][0]
+        self.assertEqual(
+            sent,
+            _marshal(1, spec.Basic.Publish(exchange='', routing_key='rk'),
+                     (spec.BasicProperties(headers={'n': 1}), b'msg')))
+
+    def test_unencodable_publish_raises_at_the_call_site(self):
+        cases = [
+            ({
+                'properties': spec.BasicProperties(headers={'k': {1}})
+            }, exceptions.UnsupportedAMQPFieldException),
+            ({
+                'exchange': 'e' * 256
+            }, exceptions.ShortStringTooLong),
+        ]
+        for kwargs, error in cases:
+            with self.subTest(error=error.__name__):
+                ch, raw_ch, wrapper = self._make_channel()
+                on_publish = MagicMock()
+                args = {'exchange': '', 'routing_key': 'rk', 'body': b'msg'}
+                args.update(kwargs)
+                with self.assertRaises(error):
+                    ch.basic_publish(on_publish=on_publish, **args)
+                wrapper._schedule_unchecked.assert_not_called()
+                raw_ch._publish_marshaled.assert_not_called()
+
+    def test_body_of_wrong_type_raises_at_the_call_site(self):
+        ch, _raw_ch, wrapper = self._make_channel()
+        with self.assertRaisesRegex(TypeError, 'body must be bytes or str'):
+            ch.basic_publish(exchange='',
+                             routing_key='rk',
+                             body=bytearray(b'x'))
+        wrapper._schedule_unchecked.assert_not_called()
+
+    def test_str_body_is_sent_as_utf8_bytes(self):
+        ch, raw_ch, wrapper = self._make_channel()
+        ch.basic_publish(exchange='', routing_key='rk', body='caf\u00e9')
+        wrapper._schedule_unchecked.call_args[0][0]()
+        sent = raw_ch._publish_marshaled.call_args[0][0]
+        self.assertEqual(sent[-1][7:-1], 'caf\u00e9'.encode('utf-8'))
 
     def test_basic_publish_callback_swallows_channel_wrong_state_error(self):
         """ChannelWrongStateError inside the scheduled callback must not propagate to the IOLoop,
@@ -844,12 +1204,12 @@ class ChannelTests(unittest.TestCase):
         """
         from pika.exceptions import ChannelWrongStateError
         ch, raw_ch, wrapper = self._make_channel()
-        raw_ch.basic_publish.side_effect = ChannelWrongStateError(
+        raw_ch._publish_marshaled.side_effect = ChannelWrongStateError(
             'channel closed')
         ch.basic_publish(exchange='ex', routing_key='rk', body=b'x')
         scheduled_cb = wrapper._schedule_unchecked.call_args[0][0]
         scheduled_cb()  # must not raise
-        raw_ch.basic_publish.assert_called_once()
+        raw_ch._publish_marshaled.assert_called_once()
 
     def test_on_publish_not_called_when_confirms_not_enabled(self):
         """on_publish callback is ignored when confirm_delivery has not been called
@@ -863,7 +1223,7 @@ class ChannelTests(unittest.TestCase):
                          on_publish=on_publish)
         scheduled_cb = wrapper._schedule_unchecked.call_args[0][0]
         scheduled_cb()
-        raw_ch.basic_publish.assert_called_once()
+        raw_ch._publish_marshaled.assert_called_once()
         on_publish.assert_not_called()
 
     def test_on_publish_called_with_delivery_tag_when_confirms_enabled(self):
@@ -919,7 +1279,7 @@ class ChannelTests(unittest.TestCase):
         from pika.exceptions import ChannelWrongStateError
         ch, raw_ch, wrapper = self._make_channel()
         ch._next_publish_seq_no = 0
-        raw_ch.basic_publish.side_effect = ChannelWrongStateError('closed')
+        raw_ch._publish_marshaled.side_effect = ChannelWrongStateError('closed')
         on_publish = MagicMock()
         ch.basic_publish(exchange='ex',
                          routing_key='rk',
@@ -978,6 +1338,143 @@ class ChannelTests(unittest.TestCase):
 
         self.assertIs(ctx.exception, reason)
         wrapper._schedule_unchecked.assert_not_called()
+
+    def _gated_channel(self):
+        """A channel whose wrapper has a real publish gate and a thread that is not the IOLoop."""
+        ch, raw_ch, wrapper = self._make_channel()
+        wrapper._publish_gate = _PublishGate(1000)
+        wrapper._ioloop_thread = object()
+        return ch, raw_ch, wrapper
+
+    def test_basic_publish_counts_the_publish_until_the_ioloop_sends_it(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body')
+        count, nbytes = wrapper._publish_gate.pending()
+        self.assertEqual(count, 1)
+        self.assertGreater(nbytes, len(b'body'))
+        wrapper._schedule_unchecked.call_args[0][0]()
+        self.assertEqual(wrapper._publish_gate.pending(), (0, 0))
+
+    def test_basic_publish_counts_out_a_publish_the_ioloop_fails_to_send(self):
+        ch, raw_ch, wrapper = self._gated_channel()
+        raw_ch._publish_marshaled.side_effect = ConnectionWrongStateError()
+        ch.basic_publish('ex', 'rk', b'body')
+        wrapper._schedule_unchecked.call_args[0][0]()
+        self.assertEqual(wrapper._publish_gate.pending(), (0, 0))
+
+    def test_basic_publish_raises_once_close_has_started(self):
+        ch, raw_ch, wrapper = self._gated_channel()
+        wrapper._publish_gate.start_closing()
+        with self.assertRaises(ConnectionWrongStateError):
+            ch.basic_publish('ex', 'rk', b'body')
+        wrapper._schedule_unchecked.assert_not_called()
+        raw_ch._publish_marshaled.assert_not_called()
+
+    def test_basic_publish_raises_the_close_reason_once_closed(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        reason = Exception('closed')
+        wrapper._publish_gate.close()
+        wrapper._closed_reason = reason
+        with self.assertRaises(Exception) as ctx:
+            ch.basic_publish('ex', 'rk', b'body')
+        self.assertIs(ctx.exception, reason)
+
+    def test_basic_publish_on_a_pool_worker_is_released_while_the_ioloop_is_blocked(
+            self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        self.addCleanup(gate.close)  # releases the publisher if the test fails
+
+        def publish_as_worker():
+            # The stamp a pool puts on its worker thread.
+            threading.current_thread()._pika_pool_owner = lambda: wrapper
+            ch.basic_publish('ex', 'rk', b'body')
+
+        with gate.ioloop_blocked():
+            publisher = threading.Thread(target=publish_as_worker, daemon=True)
+            publisher.start()
+            publisher.join(timeout=5)
+            self.assertFalse(publisher.is_alive(),
+                             'a pool worker waited for a blocked IOLoop')
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_on_another_connections_ioloop_does_not_wait(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        self.addCleanup(gate.close)  # releases the publisher if the test fails
+
+        def publish_as_other_ioloop():
+            threading.current_thread()._pika_ioloop = True
+            ch.basic_publish('ex', 'rk', b'body')
+
+        publisher = threading.Thread(target=publish_as_other_ioloop,
+                                     daemon=True)
+        publisher.start()
+        publisher.join(timeout=5)
+        self.assertFalse(publisher.is_alive(),
+                         "another connection's IOLoop waited at the gate")
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_on_another_connections_worker_follows_that_ioloop(
+            self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        self.addCleanup(gate.close)  # releases the publisher if the test fails
+        own = MagicMock(_publish_gate=_PublishGate(1000))
+
+        def publish_as_other_worker():
+            threading.current_thread()._pika_pool_owner = lambda: own
+            ch.basic_publish('ex', 'rk', b'body')
+
+        with own._publish_gate.ioloop_blocked():
+            publisher = threading.Thread(target=publish_as_other_worker,
+                                         daemon=True)
+            publisher.start()
+            publisher.join(timeout=5)
+            self.assertFalse(
+                publisher.is_alive(),
+                'a worker waited while its own IOLoop was blocked')
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_counts_out_once_when_queued_but_the_wakeup_fails(
+            self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        queued = []
+
+        def queue_then_fail(callback):
+            queued.append(callback)
+            raise OSError('wakeup failed')
+
+        wrapper._schedule_unchecked.side_effect = queue_then_fail
+        with self.assertRaises(OSError):
+            ch.basic_publish('ex', 'rk', b'body')
+        queued[0]()  # the IOLoop still runs what was queued
+        self.assertEqual(wrapper._publish_gate.pending(), (0, 0))
+
+    def test_basic_publish_does_not_wait_on_the_ioloop_thread(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        wrapper._ioloop_thread = threading.current_thread()
+        wrapper._publish_gate.set_writing_paused(True)
+        ch.basic_publish('ex', 'rk', b'body')
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_waits_while_writing_is_paused(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        publisher = threading.Thread(target=ch.basic_publish,
+                                     args=('ex', 'rk', b'body'),
+                                     daemon=True)
+        publisher.start()
+        _wait_for_waiters(gate)
+        wrapper._schedule_unchecked.assert_not_called()
+        gate.set_writing_paused(False)
+        publisher.join(timeout=5)
+        self.assertFalse(publisher.is_alive())
+        wrapper._schedule_unchecked.assert_called_once()
 
     def test_basic_publish_does_not_grow_close_reason_traceback(self):
         """
@@ -1491,6 +1988,7 @@ class ConsumerWorkPoolTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -1503,6 +2001,7 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_callback_runs_on_worker_thread_not_ioloop(self):
@@ -2074,6 +2573,7 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -2086,6 +2586,7 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_queue_declare_raises_timeout_error(self):
@@ -2246,6 +2747,7 @@ class BlockingRPCPassthroughTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -2258,6 +2760,7 @@ class BlockingRPCPassthroughTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def _run_immediate_rpc(self, raw_method, *call_args, **call_kwargs):
@@ -2349,6 +2852,7 @@ class BlockingRPCErrorPathTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -2361,6 +2865,7 @@ class BlockingRPCErrorPathTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_method_raise_propagates_to_caller(self):
@@ -2453,6 +2958,7 @@ class BasicGetTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -2465,6 +2971,7 @@ class BasicGetTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_basic_get_returns_message_tuple(self):
@@ -2544,6 +3051,7 @@ class PerRPCCallbackReleaseTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -2556,6 +3064,7 @@ class PerRPCCallbackReleaseTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_blocking_rpc_removes_the_close_callback_it_registered(self):
@@ -2642,6 +3151,7 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         raw_ch.is_closing = False
@@ -2655,6 +3165,7 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_close_propagates_broker_initiated_close_reason(self):
@@ -2694,8 +3205,7 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         Without this the broker keeps dispatching while the pool drains, so the drain cannot be
         complete and `auto_ack` deliveries arriving behind it are lost (#1763). The tags come from
         the underlying channel rather than a registry of our own, so a consumer the broker already
-        cancelled is not cancelled again: doing so blocks for the whole budget, because the
-        underlying `basic_cancel` sends no frame and the reply never arrives.
+        cancelled is gone from them and is not cancelled again.
         """
         from pika.exceptions import ChannelClosedByClient
         ch, raw_ch, wrapper = self._make_channel()
@@ -2709,6 +3219,8 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
             # A real basic_cancel records the tag before sending the frame, and
             # the wrapper checks that to tell a sent cancel from a no-op one.
             raw_ch._cancelled.add(kw['consumer_tag'])
+            # And drops it from _consumers on Basic.CancelOk, which close() waits for.
+            raw_ch._consumers.pop(kw['consumer_tag'])
             kw['callback'](_cancel_ok(kw['consumer_tag']))
 
         raw_ch.basic_cancel.side_effect = answer_cancel
@@ -2722,10 +3234,15 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
 
         raw_ch.close.side_effect = on_close
 
-        # A queued callback records what had happened by the time it ran, so
-        # draining before cancelling is visible rather than inferred.
-        ch._consumer_work_pool.submit(lambda: order.append(
-            ('drained', raw_ch.basic_cancel.called)))
+        # Record what had happened when the close asked the pool to drain. A
+        # queued callback cannot show it: the worker may run it before close().
+        drain = ch._consumer_work_pool.drain
+
+        def recording_drain(*args, **kwargs):
+            order.append(('drained', raw_ch.basic_cancel.called))
+            return drain(*args, **kwargs)
+
+        ch._consumer_work_pool.drain = recording_drain
 
         ch.close(timeout=5)
 
@@ -2738,8 +3255,8 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         """
         A cancel already in flight must not be reissued.
 
-        The underlying `basic_cancel` logs and returns without sending a frame for a tag it has
-        already cancelled, so a second cancel would wait for a confirmation that never comes.
+        A tag still in `_cancelled` may be a nowait cancel's retained one, which no reply removes
+        from `_consumers`, so the sweep would wait on it until its budget ran out.
         """
         ch, raw_ch, wrapper = self._make_channel()
         _wire_cancel(wrapper,
@@ -2783,11 +3300,8 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         """
         Another consumer's confirmation must not satisfy this sweep.
 
-        `basic_cancel` registers its `Basic.CancelOk` callback with no arguments, and
-        `CallbackManager` collapses identical callables into one reference-counted one-shot entry,
-        so any CancelOk on the channel consumes one registration whoever asked for it. Counting them
-        ended the wait early or never; completion is read from the channel's own consumer map
-        instead, which only this sweep's tags can clear.
+        Completion is read from the channel's own consumer map, which only this sweep's tags can
+        clear.
         """
         ch, raw_ch, wrapper = self._make_channel()
         _wire_cancel(wrapper, raw_ch, {'mine': None}, answer=False)
@@ -2953,6 +3467,7 @@ class CallbackRegistrationFailureTests(unittest.TestCase):
     def _make_channel(self):
         raw_ch = MagicMock()
         raw_ch.channel_number = 1
+        raw_ch._marshal_publish.side_effect = _marshal_publish
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
@@ -2965,6 +3480,7 @@ class CallbackRegistrationFailureTests(unittest.TestCase):
         # A healthy connection has no pending error; _submit_or_terminate
         # short-circuits when _error is set, so it must be None here.
         wrapper._connection._error = None
+        wrapper._publish_gate = _PublishGate(1 << 30)
         return Channel(raw_ch, wrapper), raw_ch, wrapper
 
     def test_add_on_cancel_callback_logs_when_raw_register_raises(self):
@@ -3553,11 +4069,12 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
             mock_ioloop = MagicMock()
             mock_conn.ioloop = mock_ioloop
             stop_event = threading.Event()
+            created = []
 
             def slow_start():
-                # Block until __init__ raises and signals us; then exit so
-                # _run_ioloop's cleanup tail runs.
-                stop_event.wait(timeout=2)
+                # Block until __init__'s post-timeout stop callback signals us,
+                # then exit so _run_ioloop's cleanup tail runs.
+                stop_event.wait(timeout=10)
 
             def stop_signal(_cb):
                 # The post-timeout add_callback_threadsafe(stop) lands here.
@@ -3568,29 +4085,36 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
 
             def fake_init(parameters, on_open_callback, on_open_error_callback,
                           on_close_callback):
+                # The connect wait expires at once, so the join gets the full
+                # 10 s rather than the 0.05 s it raced on CI (#1869).
+                conn = on_open_callback.__self__
+                conn._connected_event = MagicMock()
+                conn._connected_event.wait.return_value = False
+                conn._connected_event.is_set.return_value = False
+                created.append(conn)
                 return mock_conn
 
             MockSelectConn.side_effect = fake_init
             MockSelectConn.return_value = mock_conn
 
-            try:
-                Connection(parameters='params', timeout=0.05)
-            except TimeoutError as exc:
-                # By the time the TimeoutError reaches us, the IOLoop
-                # thread must have been joined - i.e., it is no longer
-                # alive.  Find it via thread enumeration; the daemon flag
-                # is set, so it would otherwise outlive __init__.
-                live_ioloop_threads = [
-                    t for t in threading.enumerate()
-                    if t.name.startswith('pika-ioloop-') and t.is_alive()
-                ]
-                self.assertEqual(
-                    live_ioloop_threads, [],
-                    msg=f'IOLoop thread still alive after TimeoutError: '
-                    f'{live_ioloop_threads}')
-                self.assertIn('timed out', str(exc))
-            else:
-                self.fail('Expected TimeoutError')
+            drain = Connection._drain_pools_after_ioloop
+
+            def slow_drain(conn):
+                # Slower than a short fixed join, so only one bounded by
+                # `timeout` sees the thread exit.
+                time.sleep(0.2)
+                drain(conn)
+
+            with patch.object(
+                    Connection, '_drain_pools_after_ioloop',
+                    slow_drain), self.assertRaises(TimeoutError) as ctx:
+                Connection(parameters='params', timeout=10)
+            conn = created[0]
+            conn._connected_event.wait.assert_called_once_with(timeout=10)
+            self.assertFalse(conn._ioloop_thread.is_alive())
+            with self.assertRaises(RuntimeError):
+                conn._connection_work_pool.submit(lambda: None)
+            self.assertIn('timed out', str(ctx.exception))
 
     def test_channel_raises_timeout_error(self):
         """Channel() must raise TimeoutError if Channel.OpenOk never arrives."""
@@ -3705,14 +4229,15 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         _conn, _, mock_ioloop = self._make_connection()
         mock_ioloop.start.assert_called_once()
 
-    def _make_connection_with_crashed_ioloop(self, exc):
+    def _make_connection_with_crashed_ioloop(self, exc, start=None, join=True):
         """
-        Construct a Connection whose IOLoop thread exits on *exc*.
+        Construct a Connection whose IOLoop thread exits on *exc*, or by running *start*.
 
         ``ioloop.start`` raising is what an exception escaping a callback on the IOLoop thread looks
         like to ``_run_ioloop``.  ``on_open_callback`` fires while ``SelectConnection`` is
         constructed, before the thread starts, so ``__init__`` still completes and the crash happens
-        afterwards.
+        afterwards.  *start*, if given, replaces *exc* as ``ioloop.start``; with *join* false the
+        caller joins the IOLoop thread.
         """
         with patch('pika.adapters.thread_safe_connection.SelectConnection'
                   ) as MockSelectConn:
@@ -3725,7 +4250,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             mock_conn.is_closed = False
             mock_conn.is_closing = False
             mock_conn._error = None
-            mock_ioloop.start.side_effect = exc
+            mock_ioloop.start.side_effect = start or exc
 
             def fake_init(parameters, on_open_callback, on_open_error_callback,
                           on_close_callback):
@@ -3736,8 +4261,9 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             MockSelectConn.return_value = mock_conn
 
             conn = Connection(parameters='params')
-            conn._ioloop_thread.join(timeout=5)
-            self.assertFalse(conn._ioloop_thread.is_alive())
+            if join:
+                conn._ioloop_thread.join(timeout=5)
+                self.assertFalse(conn._ioloop_thread.is_alive())
 
         return conn, mock_conn
 
@@ -3779,6 +4305,79 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         exc = RuntimeError('from a callback')
         conn, _mock_conn = self._make_connection_with_crashed_ioloop(exc)
         self.assertIs(conn._closed_reason, exc)
+
+    def test_a_waiter_is_woken_when_system_exit_ends_the_ioloop_thread(self):
+        go = threading.Event()
+
+        def start():
+            go.wait(timeout=5)
+            raise SystemExit(3)
+
+        raised = []
+        # The thread still ends on SystemExit; record it instead of reporting it.
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            conn, _mock_conn = self._make_connection_with_crashed_ioloop(
+                None, start=start, join=False)
+            woken, err = threading.Event(), [None]
+            with conn._channel_waiters_lock:
+                conn._blocking_waiters.append((woken, err))
+            go.set()
+
+            self.assertTrue(woken.wait(timeout=5), 'the waiter was never woken')
+            conn._ioloop_thread.join(timeout=5)
+        if hasattr(threading, 'excepthook'):  # 3.8+; 3.7 drops SystemExit
+            self.assertEqual(raised, [SystemExit])
+        self.assertIsInstance(err[0], AMQPConnectionError)
+        self.assertIsInstance(err[0].__cause__, SystemExit)
+        self.assertTrue(conn.is_closed)
+        with self.assertRaises(RuntimeError):
+            conn._connection_work_pool.submit(lambda: None)
+
+    def test_a_failed_cleanup_after_system_exit_keeps_the_system_exit(self):
+        go = threading.Event()
+
+        def start():
+            go.wait(timeout=5)
+            raise SystemExit(3)
+
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            conn, _mock_conn = self._make_connection_with_crashed_ioloop(
+                None, start=start, join=False)
+            with contextlib.ExitStack() as stack:
+                stack.enter_context(
+                    patch.object(conn,
+                                 '_drain_pools_after_ioloop',
+                                 side_effect=RuntimeError('drain failed')))
+                logs = stack.enter_context(
+                    self.assertLogs('pika.adapters.thread_safe_connection',
+                                    'ERROR'))
+                go.set()
+                conn._ioloop_thread.join(timeout=5)
+        self.assertFalse(conn._ioloop_thread.is_alive())
+        self.assertIn('Failed to drain the pools after the IOLoop thread ended',
+                      logs.output[-1])
+        if hasattr(threading, 'excepthook'):  # 3.8+; 3.7 drops SystemExit
+            self.assertEqual(raised, [SystemExit])
+
+    def test_system_exit_before_the_open_ends_init_with_a_connection_error(
+            self):
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn, patch('threading.excepthook',
+                                             lambda args: None,
+                                             create=True):
+            mock_conn = MagicMock()
+            mock_conn.ioloop.start.side_effect = SystemExit(3)
+            MockSelectConn.return_value = mock_conn
+            started = time.monotonic()
+            with self.assertRaises(AMQPConnectionError) as raised:
+                Connection(parameters='params', timeout=10)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIsInstance(raised.exception.__cause__, SystemExit)
 
     def test_add_callback_threadsafe_delegates(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
@@ -4131,6 +4730,300 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             'not exercise the drain at all')
         self.assertEqual(observed, [False, False, False],
                          'a queued callback ran after the close was scheduled')
+
+    def _block_a_publisher(self, conn):
+        """Pause writing and block a publisher at the gate; return its thread and result."""
+        conn._publish_gate.set_writing_paused(True)
+        thread, result = _admit_in_thread(conn._publish_gate)
+        _wait_for_waiters(conn._publish_gate)
+        return thread, result
+
+    def test_close_sends_blocked_publishers_ahead_of_the_close(self):
+        """Publishers already waiting when close() starts go out before Connection.Close (#1859)."""
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = False
+        thread, result = self._block_a_publisher(conn)
+        closer = threading.Thread(target=conn.close, daemon=True)
+        closer.start()
+        closer.join(timeout=0.1)
+        self.assertTrue(closer.is_alive(),
+                        'close() did not wait for the blocked publisher')
+        mock_ioloop.add_callback_threadsafe.assert_not_called()
+        conn._publish_gate.set_writing_paused(False)
+        closer.join(timeout=5)
+        self.assertFalse(closer.is_alive())
+        thread.join(timeout=5)
+        self.assertEqual(result, [True])
+        mock_ioloop.add_callback_threadsafe.assert_called_once()
+        self.assertFalse(_admit(conn._publish_gate),
+                         'a publish after close() started was admitted')
+
+    def test_the_ioloop_thread_is_marked_for_the_gate(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        self.assertIs(conn._ioloop_thread._pika_ioloop, True)
+
+    def test_a_pool_worker_publishes_with_its_own_connections_gate(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        seen = []
+        conn._connection_work_pool.submit(
+            lambda: seen.append(_pool_owner_gate()))
+        conn._connection_work_pool.drain(timeout=5)
+        self.assertEqual(seen, [conn._publish_gate])
+        self.assertIsNone(_pool_owner_gate())
+
+    def test_close_lets_its_queued_callbacks_publish(self):
+        """The callbacks close() runs first may still publish, as they could before #1859."""
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = False
+        admitted = []
+        conn._connection_work_pool.submit(lambda: admitted.append(
+            _admit(conn._publish_gate, owner=conn._publish_gate)))
+        conn.close()
+        self.assertEqual(admitted, [True])
+
+    def test_close_refuses_blocked_publishers_still_waiting_at_its_deadline(
+            self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = False
+        thread, result = self._block_a_publisher(conn)
+        conn.close(timeout=0.05)
+        thread.join(timeout=5)
+        self.assertEqual(result, [False])
+        mock_ioloop.add_callback_threadsafe.assert_called()
+
+    def test_close_from_the_ioloop_thread_refuses_blocked_publishers(self):
+        conn, mock_conn, _mock_ioloop = self._make_connection()
+        thread, result = self._block_a_publisher(conn)
+        real_ioloop_thread = conn._ioloop_thread
+        conn._ioloop_thread = threading.current_thread()
+        try:
+            conn.close()
+        finally:
+            conn._ioloop_thread = real_ioloop_thread
+        thread.join(timeout=5)
+        self.assertEqual(result, [False])
+        mock_conn.close.assert_called_once()
+
+    def test_close_from_a_pool_worker_refuses_blocked_publishers(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        thread, result = self._block_a_publisher(conn)
+        closed = threading.Event()
+
+        def close_from_worker():
+            conn.close()
+            closed.set()
+
+        conn._connection_work_pool.submit(close_from_worker)
+        self.assertTrue(closed.wait(timeout=5))
+        thread.join(timeout=5)
+        self.assertEqual(result, [False])
+
+    def test_a_recorded_close_reason_releases_blocked_publishers(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        thread, result = self._block_a_publisher(conn)
+        with conn._channel_waiters_lock:
+            conn._record_closed_reason(Exception('closed'))
+        thread.join(timeout=5)
+        self.assertEqual(result, [False])
+
+    def test_forced_close_warns_about_the_publishes_it_drops(self):
+        conn, mock_conn, _mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = True
+        _admit(conn._publish_gate, wait=False)
+        mock_conn._transport.get_write_buffer_size.return_value = 7
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'WARNING') as logs:
+            conn.close(timeout=0.01)
+        self.assertTrue(
+            any('without sending 1 accepted publishes and 7 buffered bytes' in
+                line for line in logs.output), logs.output)
+
+    @staticmethod
+    def _run_ioloop_body_again(conn, mock_ioloop, start_effect=None):
+        """Re-run the IOLoop thread's body with a start() that returns or raises at once."""
+        mock_ioloop.start.side_effect = start_effect
+        return conn._ioloop_thread._target()
+
+    def test_ioloop_exit_reports_the_publishes_it_drops(self):
+        """Every close path ends with the IOLoop exiting, so that is where a drop is reported."""
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn._transport.get_write_buffer_size.return_value = 7
+        _admit(conn._publish_gate, wait=False)
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'WARNING') as logs:
+            self._run_ioloop_body_again(conn, mock_ioloop)
+        self.assertTrue(
+            any('without sending 1 accepted publishes and 7 buffered bytes' in
+                line for line in logs.output), logs.output)
+        self.assertFalse(_admit(conn._publish_gate, wait=False),
+                         'the gate stayed open after the IOLoop exited')
+
+    def test_ioloop_death_by_base_exception_reports_the_publishes_it_drops(
+            self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn._transport = None
+        _admit(conn._publish_gate, wait=False)
+        with contextlib.ExitStack() as stack:
+            logs = stack.enter_context(
+                self.assertLogs('pika.adapters.thread_safe_connection',
+                                'WARNING'))
+            stack.enter_context(self.assertRaises(SystemExit))
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        self.assertTrue(
+            any('without sending 1 accepted publishes' in line
+                for line in logs.output), logs.output)
+
+    def test_dropped_publishes_are_reported_once(self):
+        """An abandoned IOLoop that later exits must not report the same publishes again."""
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn._transport = None
+        _admit(conn._publish_gate, wait=False)
+        with patch('pika.adapters.thread_safe_connection.LOGGER') as logger:
+            conn._warn_unsent_publishes(final=False)
+            self._run_ioloop_body_again(conn, mock_ioloop)
+        reports = [
+            c for c in logger.warning.call_args_list
+            if 'accepted publishes' in c[0][0]
+        ]
+        self.assertEqual(len(reports), 1, reports)
+        self.assertEqual(reports[0][0][-1], 'may be dropped')
+
+    def test_ioloop_exit_with_nothing_dropped_does_not_warn(self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn._transport = None  # as after a clean close
+        with patch('pika.adapters.thread_safe_connection.LOGGER') as logger:
+            self._run_ioloop_body_again(conn, mock_ioloop)
+        self.assertFalse(
+            [c for c in logger.warning.call_args_list if 'dropped' in c[0][0]])
+
+    def test_close_does_not_wait_for_a_publisher_on_its_own_thread(self):
+        """A signal handler that calls close() runs on the thread it interrupted, maybe a
+        publisher.
+        """
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = False
+        gate = conn._publish_gate
+        self.addCleanup(gate.close)  # releases close() if the test fails
+
+        def close_as_if_interrupting_a_publish():
+            # As if this thread were suspended inside admit() when the handler ran.
+            with gate._cond:
+                gate._waiters[threading.get_ident()] += 1
+            conn.close(timeout=None)
+
+        closer = threading.Thread(target=close_as_if_interrupting_a_publish,
+                                  daemon=True)
+        closer.start()
+        closer.join(timeout=5)
+        self.assertFalse(closer.is_alive(), 'close() waited for its own thread')
+        mock_ioloop.add_callback_threadsafe.assert_called_once()
+
+    def test_ioloop_thread_may_publish_while_close_is_in_progress(self):
+        """A callback on the IOLoop thread still publishes ahead of the close it precedes."""
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        conn._publish_gate.start_closing()
+        self.assertTrue(_admit(conn._publish_gate, wait=False))
+        conn._publish_gate.reject_waiters()
+        self.assertTrue(_admit(conn._publish_gate, wait=False))
+        conn._publish_gate.close()
+        self.assertFalse(_admit(conn._publish_gate, wait=False))
+
+    def test_a_dead_ioloop_releases_blocked_publishers(self):
+        """An IOLoop killed by a BaseException still opens the gate."""
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        thread, result = self._block_a_publisher(conn)
+        with self.assertRaises(SystemExit):
+            # Dies the way sys.exit() in an IOLoop callback would.
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        thread.join(timeout=5)
+        self.assertEqual(result, [False])
+
+    def test_the_dead_ioloop_records_the_reason_before_releasing_publishers(
+            self):
+        # A publisher the gate releases checks for the reason at once, so the
+        # reason has to be set by the time the gate first closes.
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        gate = conn._publish_gate
+        close = gate.close
+        reasons_at_close = []
+
+        def recording_close():
+            reasons_at_close.append(conn._closed_reason)
+            close()
+
+        with patch.object(gate, 'close',
+                          recording_close), self.assertRaises(SystemExit):
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        self.assertIsInstance(reasons_at_close[0], AMQPConnectionError)
+
+    def test_a_failure_recording_the_reason_still_releases_every_caller(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        thread, result = self._block_a_publisher(conn)
+        woken, err = threading.Event(), [None]
+        with conn._channel_waiters_lock:
+            conn._blocking_waiters.append((woken, err))
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(conn,
+                             '_record_closed_reason',
+                             side_effect=RuntimeError('recording failed')))
+            drain = stack.enter_context(
+                patch.object(conn, '_drain_pools_after_ioloop'))
+            stack.enter_context(
+                self.assertLogs('pika.adapters.thread_safe_connection',
+                                'ERROR'))
+            stack.enter_context(self.assertRaises(SystemExit))
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        thread.join(timeout=5)
+        self.assertEqual(result, [False])
+        self.assertTrue(woken.is_set())
+        self.assertIsInstance(err[0], AMQPConnectionError)
+        drain.assert_called_once_with()
+
+    def test_a_failed_warning_on_a_normal_exit_still_drains_the_pools(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(conn,
+                             '_warn_unsent_publishes',
+                             side_effect=RuntimeError('warning failed')))
+            drain = stack.enter_context(
+                patch.object(conn, '_drain_pools_after_ioloop'))
+            stack.enter_context(self.assertRaises(RuntimeError))
+            self._run_ioloop_body_again(conn, mock_ioloop)
+        drain.assert_called_once_with()
+
+    def test_a_failed_warning_after_a_base_exception_still_drains_the_pools(
+            self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(conn,
+                             '_warn_unsent_publishes',
+                             side_effect=RuntimeError('warning failed')))
+            drain = stack.enter_context(
+                patch.object(conn, '_drain_pools_after_ioloop'))
+            stack.enter_context(
+                self.assertLogs('pika.adapters.thread_safe_connection',
+                                'ERROR'))
+            stack.enter_context(self.assertRaises(SystemExit))
+            self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
+        drain.assert_called_once_with()
+
+    def test_the_ioloop_is_closed_however_its_thread_ends(self):
+        for ending in (None, RuntimeError('crashed'), SystemExit(3)):
+            with self.subTest(ending=ending):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                with contextlib.ExitStack() as stack:
+                    if isinstance(ending, SystemExit):
+                        stack.enter_context(self.assertRaises(SystemExit))
+                    self._run_ioloop_body_again(conn, mock_ioloop, ending)
+                mock_ioloop.close.assert_called_once_with()
 
     def test_close_schedules_close_and_joins_thread(self):
         conn, mock_conn, mock_ioloop = self._make_connection()
@@ -4697,6 +5590,33 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
                 Connection(parameters='params', on_open_error_callback=user_cb)
 
         user_cb.assert_called_once_with(mock_conn, error)
+
+    def test_a_refused_connection_closes_the_ioloop_interrupt_sockets(self):
+        pairs = []
+        get_interrupt_pair = _PollerBase._get_interrupt_pair
+
+        def recording_pair():
+            pairs.append(get_interrupt_pair())
+            return pairs[-1]
+
+        # Bound but not listening, so the port stays refused and no other test can take it.
+        with socket.socket() as unused, patch.object(
+                _PollerBase, '_get_interrupt_pair',
+                side_effect=recording_pair), self.assertRaises(
+                    AMQPConnectionError):
+            unused.bind(('127.0.0.1', 0))
+            Connection(
+                ConnectionParameters('127.0.0.1',
+                                     unused.getsockname()[1]))
+
+        # The resolver thread may still be waking the loop, and then it closes the pair.
+        @retry_assertion(10)
+        def assert_closed():
+            self.assertEqual(
+                [[sock.fileno() for sock in pair] for pair in pairs],
+                [[-1, -1]])
+
+        assert_closed()
 
 
 class ConnectionCloseFromIOLoopTests(_ConnectionHarness, unittest.TestCase):

@@ -6,14 +6,14 @@ from __future__ import annotations
 
 import abc
 import collections
-import errno
 import heapq
 import logging
 import select
+import socket
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Callable, Sequence, Union
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 import pika._utils
 from pika._utils import override
@@ -25,14 +25,10 @@ from pika.adapters.utils.selector_ioloop_adapter import (
 )
 
 if TYPE_CHECKING:
-    import socket
-
     from typing_extensions import TypedDict
 
     from pika import connection
     from pika.adapters.utils import connection_workflow
-
-    SELECT_ERROR_T = Union[OSError, IOError, InterruptedError, select.error]
 
     class POLLER_PARAMS(TypedDict):
         get_wait_seconds: Callable[[], float | None]
@@ -41,47 +37,8 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-# Non-blocking socket read/send returns one of these errnos when no data is
-# available or the operation would block. On POSIX systems EAGAIN and
-# EWOULDBLOCK have the same value; on Windows they differ (EWOULDBLOCK is
-# WSAEWOULDBLOCK / 10035), so both must be checked for portable handling.
-_TRY_IO_AGAIN_SOCK_ERROR_CODES = (errno.EAGAIN, errno.EWOULDBLOCK)
-
 # One of select, epoll, kqueue or poll
 SELECT_TYPE = None
-
-# Reason for this unconventional dict initialization is the fact that on some
-# platforms select.error is an aliases for OSError. We don't want the lambda
-# for select.error to win over one for OSError.
-_SELECT_ERROR_CHECKERS: dict[type[SELECT_ERROR_T], Callable[
-    [SELECT_ERROR_T], bool]] = {
-        InterruptedError: lambda _: True,
-        select.error: lambda e: e.args[0] == errno.EINTR,
-        IOError: lambda e: e.errno == errno.EINTR,
-        OSError: lambda e: e.errno == errno.EINTR,
-    }
-
-# We can reduce the number of elements in the list by looking at super-sub
-# class relationship because only the most generic ones needs to be caught.
-# For now the optimization is left out.
-# Following is better but still incomplete.
-# _SELECT_ERRORS = tuple(filter(lambda e: not isinstance(e, OSError),
-#                              _SELECT_ERROR_CHECKERS.keys())
-#                       + [OSError])
-_SELECT_ERRORS: tuple[type[SELECT_ERROR_T],
-                      ...] = tuple(_SELECT_ERROR_CHECKERS.keys())
-
-
-def _is_resumable(exc: SELECT_ERROR_T) -> bool:
-    """
-    Check if caught exception represents EINTR error.
-
-    :param exc: exception; must be one of classes in _SELECT_ERRORS
-    """
-    checker = _SELECT_ERROR_CHECKERS.get(exc.__class__, None)
-    if checker is not None:
-        return checker(exc)
-    return False
 
 
 class SelectConnection(BaseConnection):
@@ -123,18 +80,26 @@ class SelectConnection(BaseConnection):
             connection workflow via the `create_connection()` factory.
         :raises RuntimeError:
         """
+        own_ioloop = None
         if isinstance(custom_ioloop, nbio_interface.AbstractIOServices):
             nbio = custom_ioloop
         else:
-            nbio = SelectorIOServicesAdapter(custom_ioloop or IOLoop())
+            if not custom_ioloop:
+                custom_ioloop = own_ioloop = IOLoop()
+            nbio = SelectorIOServicesAdapter(custom_ioloop)
 
-        super().__init__(
-            parameters,
-            on_open_callback,
-            on_open_error_callback,
-            on_close_callback,
-            nbio,
-            internal_connection_workflow=internal_connection_workflow)
+        try:
+            super().__init__(
+                parameters,
+                on_open_callback,
+                on_open_error_callback,
+                on_close_callback,
+                nbio,
+                internal_connection_workflow=internal_connection_workflow)
+        except BaseException:
+            if own_ioloop is not None:
+                own_ioloop.close()
+            raise
 
     @classmethod
     @override
@@ -294,7 +259,7 @@ class _Timer:
         if self._timeout_heap is None:
             raise ValueError('Timeout closed before call')
 
-        if delay < 0:
+        if delay < 0 or pika._utils.is_nan(delay):
             raise ValueError(
                 f'call_later: delay must be non-negative, but got {delay!r}')
 
@@ -422,9 +387,10 @@ class IOLoop(AbstractSelectorIOLoop):
         """
         Release IOLoop's resources.
 
-        `IOLoop.close` is intended to be called by the application or test code only after
-        `IOLoop.start()` returns. After calling `close()`, no other interaction with the closed
-        instance of `IOLoop` should be performed.
+        `IOLoop.close` must not be called while `IOLoop.start()` is running. After calling
+        `close()`, no other interaction with the closed instance of `IOLoop` should be performed. A
+        thread still waking the loop through `add_callback_threadsafe` closes its interrupt sockets
+        when that wakeup finishes, rather than `close()` waiting for it.
         """
         if self._callbacks is not None:
             self._poller.close()
@@ -652,7 +618,9 @@ class _PollerBase(abc.ABC):
 
         # We guard access to the waking file descriptors to avoid races from
         # closing them while another thread is calling our `wake()` method.
-        self._waking_mutex = threading.Lock()
+        # Re-entrant: a signal handler that schedules a callback re-enters it on
+        # the thread it interrupted (#1863).
+        self._waking_mutex = threading.RLock()
 
         # fd-to-handler function mappings
         self._fd_handlers: dict[int, Callable[..., None]] | None = {}
@@ -669,7 +637,13 @@ class _PollerBase(abc.ABC):
         # Reentrancy tracker of the `start` method
         self._running = False
 
+        # Set while `start` runs; see `wake_threadsafe`.
+        self._thread: threading.Thread | None = None
+
         self._stopping = False
+
+        # Set by `close`; see `_close_interrupt_pair`.
+        self._close_requested = False
 
         # Create ioloop-interrupt socket pair and register read handler.
         r_interrupt, w_interrupt = self._get_interrupt_pair()
@@ -682,28 +656,48 @@ class _PollerBase(abc.ABC):
         """
         Release poller's resources.
 
-        `close()` is intended to be called after the poller's `start()` method returns. After
-        calling `close()`, no other interaction with the closed poller instance should be performed.
+        `close()` must not be called while the poller's `start()` method is running. After calling
+        `close()`, no other interaction with the closed poller instance should be performed. If
+        another thread is waking the poller, that thread closes the interrupt socket pair once it is
+        done, so `close()` never waits for it.
         """
-        # Unregister and close ioloop-interrupt socket pair; mutual exclusion is
-        # necessary to avoid race condition with `wake_threadsafe` executing in
-        # another thread's context
         assert not self._running, 'Cannot call close() before start() unwinds.'
 
-        with self._waking_mutex:
-            if self._w_interrupt is not None:
-                assert self._r_interrupt is not None
-                self.remove_handler(self._r_interrupt.fileno())
-                self._r_interrupt.close()
-                self._r_interrupt = None
-                self._w_interrupt.close()
-                self._w_interrupt = None
+        try:
+            if self._fd_handlers is not None:
+                if self._r_interrupt is not None:
+                    self.remove_handler(self._r_interrupt.fileno())
+                self.deactivate_poller()
+                self._fd_handlers = None
+                self._fd_events = None
+                self._processing_fd_event_map = None
+        finally:
+            self._close_requested = True
+            self._close_interrupt_pair()
 
-        self.deactivate_poller()
-
-        self._fd_handlers = None
-        self._fd_events = None
-        self._processing_fd_event_map = None
+    def _close_interrupt_pair(self) -> None:
+        """Close the interrupt socket pair, unless another thread holds `_waking_mutex`."""
+        # Waiting could deadlock, as in `wake_threadsafe`. The flag is set before this try and
+        # read after the holder releases, so one of the two always closes the pair.
+        acquired = False
+        try:
+            acquired = self._waking_mutex.acquire(blocking=False)
+            if acquired:
+                # Cleared before closing, so a wakeup re-entering from a signal
+                # handler returns instead of sending on a closed socket.
+                pair = (self._r_interrupt, self._w_interrupt)
+                self._r_interrupt = self._w_interrupt = None
+                for sock in pair:
+                    if sock is not None:
+                        try:
+                            sock.close()
+                        except OSError as error:
+                            LOGGER.warning(
+                                'Failed to close an interrupt socket: %r',
+                                error)
+        finally:
+            if acquired:
+                self._waking_mutex.release()
 
     def wake_threadsafe(self) -> None:
         """
@@ -711,22 +705,40 @@ class _PollerBase(abc.ABC):
 
         As the name indicates, this method is thread-safe.
         """
-        with self._waking_mutex:
-            if self._w_interrupt is None:
-                return
+        if self._running and threading.current_thread() is self._thread:
+            # `close()` asserts the loop is not running, and the mutex's holder
+            # may be the thread a signal handler interrupted to wait on us (#1863).
+            self._send_wakeup()
+            return
 
-            try:
-                # Send byte to interrupt the poll loop, use send() instead of
-                # os.write for Windows compatibility
-                self._w_interrupt.send(b'X')
-            except pika._utils.SOCKET_ERROR as err:
-                if err.errno not in _TRY_IO_AGAIN_SOCK_ERROR_CODES:
-                    raise
-            except Exception as err:
-                # There's nothing sensible to do here, we'll exit the interrupt
-                # loop after POLL_TIMEOUT secs in worst case anyway.
-                LOGGER.warning('Failed to send interrupt to poller: %s', err)
+        try:
+            with self._waking_mutex:
+                self._send_wakeup()
+        finally:
+            if self._close_requested:
+                self._close_interrupt_pair()
+
+    def _send_wakeup(self) -> None:
+        """Write a byte to the interrupt socket, if it is still open."""
+        w_interrupt = self._w_interrupt
+        if w_interrupt is None:
+            return
+
+        try:
+            # Send byte to interrupt the poll loop, use send() instead of
+            # os.write for Windows compatibility
+            w_interrupt.send(b'X')
+        except OSError as err:
+            if self._w_interrupt is None:
+                # A signal handler on this thread closed the poller mid-send.
+                return
+            if err.errno not in pika._utils.TRY_IO_AGAIN_SOCK_ERROR_CODES:
                 raise
+        except Exception as err:
+            # There's nothing sensible to do here, we'll exit the interrupt
+            # loop after POLL_TIMEOUT secs in worst case anyway.
+            LOGGER.warning('Failed to send interrupt to poller: %s', err)
+            raise
 
     def _get_max_wait(self) -> float:
         """
@@ -851,10 +863,11 @@ class _PollerBase(abc.ABC):
             raise RuntimeError('IOLoop is not reentrant and is already running')
 
         LOGGER.debug('Entering IOLoop')
+        self._thread = threading.current_thread()
         self._running = True
-        self.activate_poller()
 
         try:
+            self.activate_poller()
             # Run event loop
             while not self._stopping:
                 self.poll()
@@ -866,6 +879,7 @@ class _PollerBase(abc.ABC):
             finally:
                 self._stopping = False
                 self._running = False
+                self._thread = None
 
     def stop(self) -> None:
         """
@@ -962,12 +976,18 @@ class _PollerBase(abc.ABC):
     @staticmethod
     def _get_interrupt_pair() -> tuple[socket.socket, socket.socket]:
         """
-        Use a socketpair to be able to interrupt the ioloop if called from another thread.
+        Create the non-blocking socket pair that interrupts the ioloop from another thread.
 
-        Socketpair() is not supported on some OS (Win) so use a pair of simple TCP sockets instead.
-        The sockets will be closed and garbage collected by python when the ioloop itself is.
+        POSIX gets a native `socket.socketpair()`. Windows has none, so it gets a loopback TCP pair
+        from `pika._utils.nonblocking_socketpair`, which rejects a peer that is not its own client.
         """
-        return pika._utils.nonblocking_socketpair()
+        if pika._utils.ON_WINDOWS:
+            return pika._utils.nonblocking_socketpair()
+        # No listening socket, so nothing else can connect to the pair (#1820).
+        pair = socket.socketpair()
+        for sock in pair:
+            sock.setblocking(False)
+        return pair
 
     def _read_interrupt(self, _interrupt_fd: int, _events: int) -> None:
         """
@@ -982,8 +1002,8 @@ class _PollerBase(abc.ABC):
         try:
             # NOTE Use recv instead of os.read for windows compatibility
             self._r_interrupt.recv(512)
-        except pika._utils.SOCKET_ERROR as err:
-            if err.errno not in _TRY_IO_AGAIN_SOCK_ERROR_CODES:
+        except OSError as err:
+            if err.errno not in pika._utils.TRY_IO_AGAIN_SOCK_ERROR_CODES:
                 raise
 
 
@@ -1006,26 +1026,19 @@ class SelectPoller(_PollerBase):
         """
         assert self._fd_events is not None
 
-        while True:
-            try:
-                if (self._fd_events[PollEvents.READ] or
-                        self._fd_events[PollEvents.WRITE] or
-                        self._fd_events[PollEvents.ERROR]):
-                    read, write, error = select.select(
-                        self._fd_events[PollEvents.READ],
-                        self._fd_events[PollEvents.WRITE],
-                        self._fd_events[PollEvents.ERROR], self._get_max_wait())
-                else:
-                    # NOTE When called without any FDs, select fails on
-                    # Windows with error 10022, 'An invalid argument was
-                    # supplied'.
-                    time.sleep(self._get_max_wait())
-                    read, write, error = [], [], []
-                break
-            except _SELECT_ERRORS as error:
-                if _is_resumable(error):
-                    continue
-                raise
+        if (self._fd_events[PollEvents.READ] or
+                self._fd_events[PollEvents.WRITE] or
+                self._fd_events[PollEvents.ERROR]):
+            read, write, error = select.select(
+                self._fd_events[PollEvents.READ],
+                self._fd_events[PollEvents.WRITE],
+                self._fd_events[PollEvents.ERROR], self._get_max_wait())
+        else:
+            # NOTE When called without any FDs, select fails on
+            # Windows with error 10022, 'An invalid argument was
+            # supplied'.
+            time.sleep(self._get_max_wait())
+            read, write, error = [], [], []
 
         # Build an event bit mask for each fileno we've received an event for
         fd_event_map: dict[int, int] = collections.defaultdict(int)
@@ -1148,15 +1161,8 @@ class KQueuePoller(_PollerBase):
         occurs or next timer deadline or _MAX_POLL_TIMEOUT, whichever is sooner, and dispatch the
         corresponding event handlers.
         """
-        while True:
-            try:
-                assert self._kqueue is not None
-                kevents = self._kqueue.control(None, 1000, self._get_max_wait())
-                break
-            except _SELECT_ERRORS as error:
-                if _is_resumable(error):
-                    continue
-                raise
+        assert self._kqueue is not None
+        kevents = self._kqueue.control(None, 1000, self._get_max_wait())
 
         fd_event_map: dict[int, int] = collections.defaultdict(int)
         for event in kevents:
@@ -1281,14 +1287,7 @@ class PollPoller(_PollerBase):
         occurs or next timer deadline or _MAX_POLL_TIMEOUT, whichever is sooner, and dispatch the
         corresponding event handlers.
         """
-        while True:
-            try:
-                events = self._poll.poll(self._get_max_wait())
-                break
-            except _SELECT_ERRORS as error:
-                if _is_resumable(error):
-                    continue
-                raise
+        events = self._poll.poll(self._get_max_wait())
 
         fd_event_map: dict[int, int] = collections.defaultdict(int)
         for fileno, event in events:

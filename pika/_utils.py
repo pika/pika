@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import errno
+import math
+import numbers
 import os
 import re
 import socket
@@ -51,12 +54,14 @@ ON_LINUX = sys.platform.startswith('linux')
 ON_OSX = sys.platform == 'darwin'
 ON_WINDOWS = sys.platform == 'win32'
 
-SOCKET_ERROR = OSError
-
 try:
     SOL_TCP = socket.SOL_TCP
 except AttributeError:
     SOL_TCP = socket.IPPROTO_TCP
+
+# Same value on POSIX, but on Windows EWOULDBLOCK is WSAEWOULDBLOCK (10035),
+# so both have to be checked.
+TRY_IO_AGAIN_SOCK_ERROR_CODES = (errno.EAGAIN, errno.EWOULDBLOCK)
 
 HAVE_SIGNAL = os.name == 'posix'
 
@@ -64,20 +69,35 @@ _LOCALHOST = '127.0.0.1'
 _LOCALHOST_V6 = '::1'
 
 
+def is_nan(value: float) -> bool:
+    """
+    True if *value* is NaN, whatever its numeric type.
+
+    A rational is never NaN, and is not converted, so an arbitrarily large one cannot overflow.
+    """
+    if isinstance(value, numbers.Rational):
+        return False
+    return math.isnan(value)
+
+
 def time_now() -> float:
     """Returns monotonic time."""
     return time.monotonic()
 
 
-def as_bytes(value: str | bytes) -> bytes:
+def as_bytes(value: str | bytes, name: str = 'value') -> bytes:
     """
     Returns value as bytes.
 
     :param value: value to convert
+    :param name: what *value* is, for the error message
+    :raises TypeError: if *value* is not `str` or `bytes`
     """
-    if not isinstance(value, bytes):
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, str):
         return value.encode('UTF-8')
-    return value
+    raise TypeError(f'{name} must be bytes or str, not {type(value).__name__}')
 
 
 def to_digit(value: str) -> int:
@@ -122,6 +142,7 @@ def nonblocking_socketpair(
     :param socket_type: socket type (default SOCK_STREAM)
     :param proto: socket protocol (default 0)
     :returns: a pair of connected non-blocking sockets
+    :raises ConnectionError: if another connection reached the listening socket first
     """
     if family == socket.AF_INET:
         host = _LOCALHOST
@@ -146,6 +167,17 @@ def nonblocking_socketpair(
             csock.connect((addr, port))
             ssock, _ = lsock.accept()
         except Exception:
+            csock.close()
+            raise
+        # Reject a connection from anything else that reached the listener
+        # first, as CPython's fallback socketpair does since CVE-2024-3219
+        # (#1820). Checked before lsock closes, which resets csock if queued.
+        try:
+            if (ssock.getsockname() != csock.getpeername() or
+                    csock.getsockname() != ssock.getpeername()):
+                raise ConnectionError('Unexpected peer connection')
+        except Exception:
+            ssock.close()
             csock.close()
             raise
     finally:

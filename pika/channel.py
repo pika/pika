@@ -4,6 +4,7 @@ behaviors for an AMQP Channel.
 
 from __future__ import annotations
 
+import functools
 import logging
 import uuid
 from collections import deque
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Union
 
 from pika import exceptions, frame, spec, validators
 from pika._utils import as_bytes, override
+from pika.callback import CallbackManager
 from pika.exchange_type import ExchangeType
 
 if TYPE_CHECKING:
@@ -118,6 +120,7 @@ class Channel:
         # them `_cancelled` retains; see `_retain_cancelled_tag`.
         self._nowait_cancelled: deque = deque()
         self._consumers: dict = {}
+        self._auto_ack_consumers: set[str] = set()
         self._on_flowok_callback: Callable[..., Any] | None = None
         self._on_getok_callback: Callable[..., Any] | None = None
         self._on_ack_nack_callback: _OnAckNackCallback | None = None
@@ -211,6 +214,9 @@ class Channel:
         """
         Pass a callback function that will be called when basic_publish is sent a message that has
         been rejected and returned by the server.
+
+        A returned message whose headers nest tables and arrays more than 32 deep closes the
+        connection, as any malformed frame does, before it reaches *callback*.
 
         :param callback: The function to call, having the signature
                                 callback(channel, method, properties, body)
@@ -339,33 +345,35 @@ class Channel:
         window, so this only bites under extreme nowait-cancel churn.
 
         :param consumer_tag: Identifier for the consumer
-        :param callback: callback(pika.frame.Method) for method Basic.CancelOk. If None, do not
-            expect a Basic.CancelOk response, otherwise, callback must be callable
+        :param callback: callback(pika.frame.Method) for the Basic.CancelOk that carries this
+            consumer_tag. If None, do not expect a Basic.CancelOk response, otherwise, callback must
+            be callable. A tag that is unknown or already cancelling is still sent to the broker
+            when there is a callback, so the callback completes on the broker's reply.
         :raises ValueError:
         """
         validators.require_string(consumer_tag, 'consumer_tag')
         self._raise_if_not_open()
         nowait = validators.rpc_completion_callback(callback)
 
+        # A waited cancel of such a tag still completes, on the broker's reply,
+        # so only a nowait one, which does nothing, is worth a warning.
+        log = LOGGER.warning if nowait else LOGGER.debug
         if consumer_tag in self._cancelled:
             # Before the _consumers check below, so a tag already cancelling
             # reports that rather than reporting itself as unknown.
-            LOGGER.warning('basic_cancel - consumer is already cancelling: %s',
-                           consumer_tag)
+            log('basic_cancel - consumer is already cancelling: %s',
+                consumer_tag)
+            self._cancel_without_retiring(consumer_tag, callback)
             return
 
         if consumer_tag not in self._consumers:
             # Could be cancelled by user or broker earlier
-            LOGGER.warning('basic_cancel - consumer not found: %s',
-                           consumer_tag)
+            log('basic_cancel - consumer not found: %s', consumer_tag)
+            self._cancel_without_retiring(consumer_tag, callback)
             return
 
         LOGGER.debug('Cancelling consumer: %s (nowait=%s)', consumer_tag,
                      nowait)
-
-        if callback is not None:
-            self.callbacks.add(self.channel_number, spec.Basic.CancelOk,
-                               callback)
 
         self._cancelled.add(consumer_tag)
 
@@ -376,11 +384,36 @@ class Channel:
             # no CancelOk to retire the entry, hence the bounded retention.
             self._retain_cancelled_tag(consumer_tag)
 
-        self._rpc(spec.Basic.Cancel(consumer_tag=consumer_tag, nowait=nowait),
-                  self._on_cancelok if not nowait else None,
+        # Through `_rpc`, so the callback is registered when this cancel is
+        # sent and completes on its own reply, not an earlier one for the tag.
+        if nowait:
+            self._rpc(spec.Basic.Cancel(consumer_tag=consumer_tag, nowait=True))
+        else:
+            assert callback is not None
+            self._rpc(spec.Basic.Cancel(consumer_tag=consumer_tag),
+                      functools.partial(self._on_cancelok, callback=callback),
+                      [(spec.Basic.CancelOk, {
+                          'consumer_tag': consumer_tag
+                      })])
+
+    def _cancel_without_retiring(
+            self, consumer_tag: str,
+            callback: _OnBasicCancelCallback | None) -> None:
+        """
+        Ask the broker to cancel a tag that is unknown or already cancelling, and report its answer.
+
+        *callback* completes on the broker's `Basic.CancelOk` for this request. The channel's
+        consumer bookkeeping is not changed.
+
+        :param consumer_tag: The tag to cancel
+        :param callback: As for `basic_cancel`; ``None`` sends nothing
+        """
+        if callback is None:
+            return
+        self._rpc(spec.Basic.Cancel(consumer_tag=consumer_tag), callback,
                   [(spec.Basic.CancelOk, {
                       'consumer_tag': consumer_tag
-                  })] if not nowait else [])
+                  })])
 
     def basic_consume(self,
                       queue: str,
@@ -394,6 +427,11 @@ class Channel:
         Sends the AMQP 0-9-1 command Basic.Consume to the broker and binds messages for the
         consumer_tag to the consumer callback. If you do not pass in a consumer_tag, one will be
         automatically generated for you. Returns the consumer tag.
+
+        A delivery whose headers nest tables and arrays more than 32 deep never reaches
+        *on_message_callback*. While the consumer is active on an open channel, the delivery is
+        logged and, unless *auto_ack* is set, rejected without requeueing, so the queue's
+        dead-letter exchange receives it if one is configured.
 
         For more information on basic_consume, see:
         Tutorial 2 at https://www.rabbitmq.com/getstarted.html
@@ -434,6 +472,8 @@ class Channel:
             raise exceptions.DuplicateConsumerTag(consumer_tag)
 
         self._consumers[consumer_tag] = on_message_callback
+        if auto_ack:
+            self._auto_ack_consumers.add(consumer_tag)
 
         rpc_callback: Callable[
             ...,
@@ -476,6 +516,9 @@ class Channel:
 
         https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.get
 
+        A message whose headers nest tables and arrays more than 32 deep closes the connection, as
+        any malformed frame does, before it reaches the caller.
+
         :param queue: The queue from which to get a message. Use the empty
             string to specify the most recent server-named queue for this
             channel
@@ -487,9 +530,12 @@ class Channel:
             - body: bytes
         :param auto_ack: Tell the broker to not expect a reply
         :raises ValueError:
+        :raises ChannelWrongStateError: if the channel is not open. A Basic.GetEmpty callback
+            added beforehand stays registered.
         """
         validators.require_string(queue, 'queue')
         validators.require_callback(callback)
+        self._raise_if_not_open()
         if self._on_getok_callback is not None:
             raise exceptions.DuplicateGetOkCallback()
         self._on_getok_callback = callback
@@ -525,7 +571,7 @@ class Channel:
     def basic_publish(self,
                       exchange: str,
                       routing_key: str,
-                      body: bytes,
+                      body: bytes | str,
                       properties: spec.BasicProperties | None = None,
                       mandatory: bool = False) -> None:
         """
@@ -540,14 +586,46 @@ class Channel:
         :param body: The message body
         :param properties: Basic.properties
         :param mandatory: The mandatory flag
+        :raises TypeError: if *body* is not `bytes` or `str`, or a header key is not a string
+        :raises ValueError: if the headers nest tables and arrays more than 32 deep.
         """
         self._raise_if_not_open()
-        body = as_bytes(body)
-        properties = properties or spec.BasicProperties()
-        self._send_method(
+        self._publish_marshaled(
+            self._marshal_publish(exchange, routing_key, body, properties,
+                                  mandatory))
+
+    def _marshal_publish(self, exchange: str, routing_key: str,
+                         body: str | bytes,
+                         properties: spec.BasicProperties | None,
+                         mandatory: bool) -> list[bytes]:
+        """
+        Marshal a `basic_publish` without sending it; see `Connection._marshal_message`.
+
+        :param exchange: The exchange to publish to
+        :param routing_key: The routing key to bind on
+        :param body: The message body
+        :param properties: Basic.properties
+        :param mandatory: The mandatory flag
+        :returns: The marshaled frames, in sending order
+        :raises TypeError: if *body* is not `bytes` or `str`
+        """
+        return self.connection._marshal_message(
+            self.channel_number,
             spec.Basic.Publish(exchange=exchange,
                                routing_key=routing_key,
-                               mandatory=mandatory), (properties, body))
+                               mandatory=mandatory),
+            (properties or
+             spec.BasicProperties(), as_bytes(body, 'basic_publish body')))
+
+    def _publish_marshaled(self, marshaled_frames: list[bytes]) -> None:
+        """
+        Send a message already marshaled by `Connection._marshal_message`.
+
+        :param marshaled_frames: The message's frames, in sending order
+        :raises exceptions.ChannelWrongStateError: if the channel is not open
+        """
+        self._raise_if_not_open()
+        self.connection._output_marshaled_frames(marshaled_frames)
 
     def basic_qos(self,
                   prefetch_size: int = 0,
@@ -827,9 +905,12 @@ class Channel:
         :param callback: callback(pika.frame.Method) for method Exchange.DeleteOk
         :returns:``None``. Method frame from the Exchange.Delete-ok response is delivered to
             ``callback`` when synchronous (no ok frame in nowait mode).
+        :raises TypeError: if *exchange* is neither a str nor bytes, or *callback* is not callable
+            and not ``None``.
         :raises ValueError:
         """
         self._raise_if_not_open()
+        validators.require_name(exchange, 'exchange')
         nowait = validators.rpc_completion_callback(callback)
         return self._rpc(spec.Exchange.Delete(0, exchange, if_unused,
                                               nowait), callback,
@@ -852,9 +933,13 @@ class Channel:
         :param callback: callback(pika.frame.Method) for method Exchange.UnbindOk
         :returns:``None``. Method frame from the Exchange.Unbind-ok response is delivered to
             ``callback`` when synchronous (no ok frame in nowait mode).
+        :raises TypeError: if *destination* or *source* is neither a str nor bytes, or *callback* is
+            not callable and not ``None``.
         :raises ValueError:
         """
         self._raise_if_not_open()
+        validators.require_name(destination, 'destination')
+        validators.require_name(source, 'source')
         nowait = validators.rpc_completion_callback(callback)
         return self._rpc(
             spec.Exchange.Unbind(0, destination, source, routing_key, nowait,
@@ -1043,10 +1128,13 @@ class Channel:
         :param callback: callback(pika.frame.Method) for method Queue.UnbindOk
         :returns:``None``. Method frame from the Queue.Unbind-ok response is delivered to
             ``callback`` when provided.
+        :raises TypeError: if *queue* is not a str, *exchange* is neither a str nor bytes, or
+            *callback* is not callable and not ``None``.
         :raises ValueError:
         """
         self._raise_if_not_open()
         validators.require_string(queue, 'queue')
+        validators.require_name(exchange, 'exchange')
         validators.rpc_completion_callback(callback)
         if routing_key is None:
             routing_key = queue
@@ -1123,7 +1211,7 @@ class Channel:
         """
         For internal use only (e.g., Connection needs to remove closed channels from its channel
         container). Pass a callback function that will be called when the channel is being cleaned
-        up after all channel-close callbacks callbacks.
+        up, possibly during a close callback that reuses its number.
 
         :param callback: The callback to call, having the
             signature: callback(channel)
@@ -1136,13 +1224,19 @@ class Channel:
 
     def _cleanup(self) -> None:
         """Remove all consumers and any callbacks for the channel."""
-        self.callbacks.process(self.channel_number,
-                               self._ON_CHANNEL_CLEANUP_CB_KEY, self, self)
-        self._consumers = {}
-        self._cancelled = set()
-        self._nowait_cancelled = deque()
-        self.callbacks.cleanup(str(self.channel_number))
-        self._cookie = None
+        callbacks = self.callbacks
+        # A close callback may reuse this number before the final cleanup.
+        self.callbacks = CallbackManager()
+        try:
+            callbacks.process(self.channel_number,
+                              self._ON_CHANNEL_CLEANUP_CB_KEY, self, self)
+        finally:
+            self._consumers = {}
+            self._auto_ack_consumers = set()
+            self._cancelled = set()
+            self._nowait_cancelled = deque()
+            callbacks.cleanup(str(self.channel_number))
+            self._cookie = None
 
     def _cleanup_consumer_ref(self, consumer_tag: str) -> None:
         """
@@ -1151,6 +1245,7 @@ class Channel:
         :param consumer_tag: The consumer tag to cleanup
         """
         self._consumers.pop(consumer_tag, None)
+        self._auto_ack_consumers.discard(consumer_tag)
         self._cancelled.discard(consumer_tag)
 
     def _retain_cancelled_tag(self, consumer_tag: str) -> None:
@@ -1247,13 +1342,16 @@ class Channel:
 
         self._cleanup_consumer_ref(consumer_tag)
 
-    def _on_cancelok(self, method_frame: frame.Method) -> None:
+    def _on_cancelok(self, method_frame: frame.Method,
+                     callback: _OnBasicCancelCallback) -> None:
         """
         Called in response to a frame from the Broker when the client sends Basic.Cancel.
 
         :param method_frame: The method frame received
+        :param callback: The caller's `basic_cancel` callback, run once the consumer is retired
         """
         self._cleanup_consumer_ref(method_frame.method.consumer_tag)
+        callback(method_frame)
 
     def _transition_to_closed(self) -> None:
         """Common logic for transitioning the channel to the CLOSED state:
@@ -1380,6 +1478,22 @@ class Channel:
             LOGGER.error('Unexpected delivery: %r', method_frame)
             return
 
+        if header_frame.decode_error is not None:
+            # Requeueing would redeliver it to every consumer of the queue in turn.
+            delivery_tag = method_frame.method.delivery_tag
+            auto_ack = consumer_tag in self._auto_ack_consumers
+            LOGGER.error(
+                'Discarding delivery %s to consumer %s on channel %i from '
+                'exchange %r with routing key %r%s: %s', delivery_tag,
+                consumer_tag, self.channel_number, method_frame.method.exchange,
+                method_frame.method.routing_key,
+                '' if auto_ack else ', rejected without requeueing',
+                header_frame.decode_error)
+            if not auto_ack:
+                assert delivery_tag is not None
+                self.basic_reject(delivery_tag, requeue=False)
+            return
+
         self._consumers[consumer_tag](self, method_frame.method,
                                       header_frame.properties, body)
 
@@ -1435,6 +1549,8 @@ class Channel:
         :param header_frame: The header frame received
         :param body: The body received
         """
+        if header_frame.decode_error is not None:
+            raise header_frame.decode_error
         if self._on_getok_callback is not None:
             callback = self._on_getok_callback
             self._on_getok_callback = None
@@ -1471,6 +1587,8 @@ class Channel:
         :param header_frame: The content header frame
         :param body: The message body
         """
+        if header_frame.decode_error is not None:
+            raise header_frame.decode_error
         if not self.callbacks.process(self.channel_number, '_on_return', self,
                                       self, method_frame.method,
                                       header_frame.properties, body):

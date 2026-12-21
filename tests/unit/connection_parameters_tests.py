@@ -3,9 +3,12 @@
 """
 
 import copy
+import fractions
+import numbers
 import ssl
 import unittest
 import warnings
+from unittest import mock
 from urllib.parse import quote as url_quote
 from urllib.parse import urlencode
 
@@ -16,6 +19,30 @@ from pika import channel, connection, credentials, spec
 _ALL_PUBLIC_PARAMETERS_PROPERTIES = tuple(
     attr for attr in vars(connection.Parameters) if not attr.startswith('_') and
     issubclass(type(getattr(connection.Parameters, attr)), property))
+
+
+class _NonFloatNaN:
+    """A NaN that is a `numbers.Real` but not a `float`, as numpy's `float32` NaN is."""
+
+    def __eq__(self, other):
+        return False
+
+    def __ne__(self, other):
+        return True
+
+    def __lt__(self, other):
+        return False
+
+    def __le__(self, other):
+        return False
+
+    def __float__(self):
+        return float('nan')
+
+    __hash__ = None
+
+
+numbers.Real.register(_NonFloatNaN)
 
 
 class ChildParameters(connection.Parameters):
@@ -63,6 +90,8 @@ class ParametersTestsBase(unittest.TestCase):
                 kls.DEFAULT_HOST,
             'locale':
                 kls.DEFAULT_LOCALE,
+            'max_inbound_message_body_size':
+                kls.DEFAULT_MAX_INBOUND_MESSAGE_BODY_SIZE,
             'port':
                 kls.DEFAULT_PORT,
             'retry_delay':
@@ -205,6 +234,24 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(ValueError):
             params.blocked_connection_timeout = -40
 
+        with self.assertRaises(ValueError):
+            params.blocked_connection_timeout = float('nan')
+        with self.assertRaises(ValueError):
+            params.blocked_connection_timeout = _NonFloatNaN()
+
+    def test_client_properties_rejects_a_table_it_cannot_encode(self):
+        params = connection.Parameters()
+        nested = 1
+        for _ in range(32):
+            nested = {'k': nested}
+        params.client_properties = {'k': nested}
+        self.assertEqual(params.client_properties, {'k': nested})
+        with self.assertRaisesRegex(ValueError, 'more than 32 deep'):
+            params.client_properties = {'k': {'k': nested}}
+        with self.assertRaises(pika.exceptions.UnsupportedAMQPFieldException):
+            params.client_properties = {'k': {1, 2}}
+        self.assertEqual(params.client_properties, {'k': nested})
+
     def test_channel_max(self):
         params = connection.Parameters()
 
@@ -293,6 +340,25 @@ class ParametersTests(ParametersTestsBase):
 
         with self.assertRaises(ValueError):
             params.frame_max = spec.FRAME_MAX_SIZE + 1
+
+    def test_max_inbound_message_body_size(self):
+        params = connection.Parameters()
+        self.assertEqual(params.max_inbound_message_body_size, 64 * 1024 * 1024)
+
+        params.max_inbound_message_body_size = 1
+        self.assertEqual(params.max_inbound_message_body_size, 1)
+
+        params.max_inbound_message_body_size = 512 * 1024 * 1024
+        self.assertEqual(params.max_inbound_message_body_size,
+                         512 * 1024 * 1024)
+
+        for bad_type in (True, 1024.0, '1024', None):
+            with self.assertRaises(TypeError, msg=repr(bad_type)):
+                params.max_inbound_message_body_size = bad_type
+
+        for bad_value in (0, -1, 512 * 1024 * 1024 + 1):
+            with self.assertRaises(ValueError, msg=repr(bad_value)):
+                params.max_inbound_message_body_size = bad_value
 
     def test_heartbeat(self):
         params = connection.Parameters()
@@ -390,6 +456,16 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(TypeError):
             params.retry_delay = '0.1'
 
+        with self.assertRaises(ValueError):
+            params.retry_delay = float('nan')
+        with self.assertRaises(ValueError):
+            params.retry_delay = _NonFloatNaN()
+
+        # Large rationals are not NaN; converting one to float would overflow.
+        for value in (10**400, fractions.Fraction(10**400, 3)):
+            params.retry_delay = value
+            self.assertEqual(params.retry_delay, value)
+
     def test_socket_timeout(self):
         params = connection.Parameters()
 
@@ -414,10 +490,22 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(ValueError):
             params.socket_timeout = 0
 
+        with self.assertRaises(ValueError):
+            params.socket_timeout = float('nan')
+        with self.assertRaises(ValueError):
+            params.socket_timeout = _NonFloatNaN()
+
         # bool subclasses numbers.Real; True must not silently become 1.0s
         for value in (True, False):
             with self.assertRaises(TypeError):
                 params.socket_timeout = value
+
+    def test_stack_timeout_rejects_nan(self):
+        params = connection.Parameters()
+        with self.assertRaises(ValueError):
+            params.stack_timeout = float('nan')
+        with self.assertRaises(ValueError):
+            params.stack_timeout = _NonFloatNaN()
 
     def test_stack_timeout_rejects_bool(self):
         params = connection.Parameters()
@@ -487,6 +575,22 @@ class ConnectionParametersTests(ParametersTestsBase):
         self.assertIsNotNone(params.ssl_options)
         self.assertEqual(params.port, params.DEFAULT_SSL_PORT)
 
+    def test_deepcopy_with_ssl_options(self):
+        # ssl.SSLContext cannot be copied, so the copy shares the SSLOptions (#1845).
+        ssl_options = connection.SSLOptions(ssl.create_default_context())
+        params = connection.ConnectionParameters(ssl_options=ssl_options)
+
+        params_copy = copy.deepcopy(params)
+
+        self.assertIsNot(params_copy, params)
+        self.assertIs(params_copy.ssl_options, ssl_options)
+        self.assertEqual(params_copy.host, params.host)
+
+    def test_deepcopy_ssl_options_returns_same_instance(self):
+        ssl_options = connection.SSLOptions(ssl.create_default_context())
+
+        self.assertIs(copy.deepcopy(ssl_options), ssl_options)
+
     def test_explicit_ssl_with_explict_port(self):
         params = connection.ConnectionParameters(
             ssl_options=connection.SSLOptions(ssl.create_default_context()),
@@ -529,6 +633,7 @@ class ConnectionParametersTests(ParametersTestsBase):
             'heartbeat': 7,
             'host': 'https://www.test.com',
             'locale': 'en',
+            'max_inbound_message_body_size': 1024,
             'port': 5678,
             'retry_delay': 3,
             'socket_timeout': 100.5,
@@ -655,24 +760,84 @@ class URLParametersTests(ParametersTestsBase):
 
     def test_ssl_default_protocol_version_fallback(self):
         """
-        This test does not set protocol_version option in ssl_options.
+        This test does not set the `protocol` option in ssl_options.
 
         Instead, it relies on connection.URLParameters class to setup the default, and then it
-        asserts the protocol is what we expected (auto or TLSv1_2)
+        asserts the protocol is `ssl.PROTOCOL_TLS_CLIENT`.
         """
         params = connection.URLParameters(
             'amqps://foo.bar/some-vhost?ssl_options=%7B%27ca_certs%27%3A%27tests%2Fcerts%2Fca_certificate.pem%27%7D'
         )
         assert params.ssl_options is not None
-        self.assertTrue(
-            params.ssl_options.context.protocol == ssl.PROTOCOL_TLS_CLIENT or
-            params.ssl_options.context.protocol == ssl.PROTOCOL_TLSv1_2,
-            msg='Expected to fallback to a secure protocol')
+        self.assertEqual(params.ssl_options.context.protocol,
+                         ssl.PROTOCOL_TLS_CLIENT)
+
+    def test_ssl_options_without_a_ca_use_the_default_certs(self):
+        opts = url_quote(
+            str({
+                'certfile': 'tests/certs/client_certificate.pem',
+                'keyfile': 'tests/certs/client_key.pem'
+            }))
+        with mock.patch.object(ssl.SSLContext,
+                               'load_default_certs',
+                               autospec=True) as load_default_certs:
+            params = connection.URLParameters(
+                f'amqps://foo.bar/%2F?ssl_options={opts}')
+        assert params.ssl_options is not None
+        # The amqps scheme first builds its own default context, which calls
+        # load_default_certs with a purpose; this matches only pika's call.
+        load_default_certs.assert_any_call(params.ssl_options.context)
+
+    def test_ssl_options_verify_whatever_the_protocol(self):
+        for ca in ({}, {'ca_certs': 'tests/certs/ca_certificate.pem'}):
+            for protocol in (ssl.PROTOCOL_TLS, ssl.PROTOCOL_TLSv1_2):
+                with self.subTest(ca=bool(ca), protocol=protocol):
+                    opts = url_quote(str({'protocol': int(protocol), **ca}))
+                    with warnings.catch_warnings():
+                        # ssl deprecates both protocols, which these cases cover.
+                        warnings.simplefilter('ignore', DeprecationWarning)
+                        params = connection.URLParameters(
+                            f'amqps://foo.bar/%2F?ssl_options={opts}')
+                    assert params.ssl_options is not None
+                    context = params.ssl_options.context
+                    self.assertEqual(context.protocol, protocol)
+                    self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+                    self.assertTrue(context.check_hostname)
+
+    def test_ssl_options_with_a_ca_load_only_that_ca(self):
+        opts = url_quote(str({'ca_certs': 'tests/certs/ca_certificate.pem'}))
+        with mock.patch.object(ssl.SSLContext,
+                               'load_default_certs',
+                               autospec=True) as load_default_certs:
+            params = connection.URLParameters(
+                f'amqps://foo.bar/%2F?ssl_options={opts}')
+        assert params.ssl_options is not None
+        self.assertNotIn(mock.call(params.ssl_options.context),
+                         load_default_certs.call_args_list)
+        self.assertEqual(len(params.ssl_options.context.get_ca_certs()), 1)
 
     def test_no_url_scheme_defaults_to_plaintext(self):
         params = connection.URLParameters('//')
         self.assertIsNone(params.ssl_options)
         self.assertEqual(params.port, params.DEFAULT_PORT)
+
+    def test_deepcopy_with_ssl_options(self):
+        # An amqps URL builds SSLOptions around a real SSLContext (#1845).
+        params = connection.URLParameters('amqps://guest:guest@localhost/%2F')
+        assert params.ssl_options is not None
+
+        params_copy = copy.deepcopy(params)
+
+        self.assertIsNot(params_copy, params)
+        self.assertIs(params_copy.ssl_options, params.ssl_options)
+        self.assertEqual(params_copy.host, params.host)
+
+    def test_bad_max_inbound_message_body_size_raises_value_error(self):
+        for value in ('abc', '0', str(512 * 1024 * 1024 + 1)):
+            with self.assertRaises(ValueError, msg=value):
+                connection.URLParameters(
+                    f'amqp://localhost/%2F?max_inbound_message_body_size={value}'
+                )
 
     def test_good_parameters(self):
         """Test for the different query stings checked by process url."""
@@ -683,6 +848,7 @@ class URLParametersTests(ParametersTestsBase):
             'frame_max': 40000,
             'heartbeat': 7,
             'locale': 'en_UK',
+            'max_inbound_message_body_size': 2048,
             'retry_delay': 3,
             'socket_timeout': 100.5,
             'ssl_options': None,

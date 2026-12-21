@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import calendar
 import decimal
+import math
 import struct
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -33,6 +33,10 @@ _FIELD_TIMESTAMP = ord('T')
 _FIELD_TABLE = ord('F')
 _FIELD_VOID = ord('V')
 
+# Decoding recurses once per level, and the peer chooses how deeply its tables nest.
+_MAX_FIELD_NESTING_DEPTH = 32
+_NESTING_MESSAGE = f'field tables and arrays nest more than {_MAX_FIELD_NESTING_DEPTH} deep'
+
 # Pre-compiled struct formats for field-table values. The bare formats are
 # used on decode, where the type tag has already been consumed; the `_TAG_`
 # ones pack the type tag together with the value on encode.
@@ -47,10 +51,14 @@ _PACK_FLOAT = struct.Struct('>f')
 _PACK_DOUBLE = struct.Struct('>d')
 _PACK_TAG_UINT = struct.Struct('>cI')
 _PACK_TAG_BYTE = struct.Struct('>cB')
+_PACK_TAG_SIGNED_BYTE = struct.Struct('>cb')
+_PACK_TAG_SHORT_SIGNED = struct.Struct('>ch')
+_PACK_TAG_USHORT = struct.Struct('>cH')
 _PACK_TAG_INT = struct.Struct('>ci')
 _PACK_TAG_LONG_LONG = struct.Struct('>cq')
 _PACK_TAG_UNSIGNED_LONG_LONG = struct.Struct('>cQ')
 _PACK_TAG_BYTE_INT = struct.Struct('>cBi')
+_PACK_TAG_FLOAT = struct.Struct('>cf')
 _PACK_TAG_DOUBLE = struct.Struct('>cd')
 
 # Reference point for decoding the `timestamp` field type. Adding a
@@ -58,6 +66,105 @@ _PACK_TAG_DOUBLE = struct.Struct('>cd')
 # Python, so the range that decodes does not vary by platform: on Windows
 # `fromtimestamp` goes through a `time_t` that stops at year 3000.
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_NAIVE_EPOCH = _EPOCH.replace(tzinfo=None)
+
+
+class LongLong(int):
+    """
+    An `int` that is sent as a signed 64-bit `l` field-table value, whatever its magnitude.
+
+    A plain `int` is sent as `I` when it fits a signed 32 bits and as `l` otherwise. `l` is how Java
+    sends a `Long`, .NET a `long` and Go an `int64`, and what each decodes `l` into. Values decoded
+    from `l` or `L` fields are `LongLong`, so a received header is sent on with the same type.
+    Arithmetic on a `LongLong` returns a plain `int`, and a serializer that accepts only an exact
+    `int`, such as `yaml.safe_dump`, needs `int(value)`.
+
+    Encoding a value outside signed 64-bit raises `pika.exceptions.UnencodableLongError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortShortInt(int):
+    """
+    An `int` that is sent as a signed 8-bit `b` field-table value.
+
+    pika decodes `b` as a plain `int`, and arithmetic on a `ShortShortInt` returns one.
+
+    Encoding a value outside -128 to 127 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortShortUInt(int):
+    """
+    An `int` that is sent as an unsigned 8-bit `B` field-table value.
+
+    pika decodes `B` as a plain `int`, and arithmetic on a `ShortShortUInt` returns one.
+
+    Encoding a value outside 0 to 255 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortInt(int):
+    """
+    An `int` that is sent as a signed 16-bit `s` field-table value, the tag RabbitMQ writes.
+
+    pika decodes `s` and the specification's `U`, which RabbitMQ refuses, as a plain `int`, and
+    arithmetic on a `ShortInt` returns one. Encoding a value outside -32768 to 32767 raises
+    `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class ShortUInt(int):
+    """
+    An `int` that is sent as an unsigned 16-bit `u` field-table value.
+
+    pika decodes `u` as a plain `int`, and arithmetic on a `ShortUInt` returns one.
+
+    Encoding a value outside 0 to 65535 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class LongUInt(int):
+    """
+    An `int` that is sent as an unsigned 32-bit `i` field-table value.
+
+    pika decodes `i` as a plain `int`, and arithmetic on a `LongUInt` returns one.
+
+    Encoding a value outside 0 to 4294967295 raises `pika.exceptions.UnencodableIntegerError`.
+    """
+
+    __slots__ = ()
+
+
+class Float(float):
+    """
+    A `float` that is sent as an IEEE 754 single-precision `f` field-table value.
+
+    pika decodes `f` as a plain `float`, and arithmetic on a `Float` returns one.
+
+    Encoding a non-finite value, or one that rounds to infinity in single precision, raises
+    `pika.exceptions.UnencodableFloatError`.
+    """
+
+    __slots__ = ()
+
+
+_INTEGER_MARKERS = (
+    (ShortShortInt, b'b', _PACK_TAG_SIGNED_BYTE),
+    (ShortShortUInt, b'B', _PACK_TAG_BYTE),
+    (ShortInt, b's', _PACK_TAG_SHORT_SIGNED),
+    (ShortUInt, b'u', _PACK_TAG_USHORT),
+    (LongUInt, b'i', _PACK_TAG_UINT),
+)
 
 # Single-byte `bytes` objects indexed by value. Shared with `pika.spec`,
 # which imports this table for its bit-field buffers.
@@ -72,8 +179,15 @@ def encode_short_string(pieces: list[bytes], value: str | bytes) -> int:
     :param pieces: Already encoded values
     :param value: String value to encode; bytes are encoded as-is, which is what
         `decode_short_string` yields for a payload that is not valid UTF-8
+    :raises TypeError: if *value* is not `str` or `bytes`
     """
-    encoded_value = value if isinstance(value, bytes) else value.encode('UTF-8')
+    if isinstance(value, bytes):
+        encoded_value = value
+    elif isinstance(value, str):
+        encoded_value = value.encode('UTF-8')
+    else:
+        raise TypeError('AMQP short string must be str or bytes, not '
+                        f'{type(value).__name__}')
     length = len(encoded_value)
 
     # 4.2.5.3
@@ -121,7 +235,16 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
     :param pieces: Already encoded frame pieces
     :param table: The dict to encode. Keys are encoded as short strings, so a table round-tripped
         through `decode_table` may key on bytes
+    :raises ValueError: if tables and arrays nest more than 32 deep, below this table.
     """
+    return _encode_table(pieces, table, 0)
+
+
+def _encode_table(pieces: list[bytes], table: dict[Any, Any] | None,
+                  depth: int) -> int:
+    """Encode a table enclosed by *depth* tables and arrays."""
+    if depth > _MAX_FIELD_NESTING_DEPTH:
+        raise ValueError(_NESTING_MESSAGE)
     table = table or {}
     length_index = len(pieces)
     # placeholder overwritten by pieces[length_index] below
@@ -129,7 +252,7 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
     tablesize = 0
     for (key, value) in table.items():
         tablesize += encode_short_string(pieces, key)
-        tablesize += encode_value(pieces, value)
+        tablesize += _encode_value(pieces, value, depth + 1)
 
     pieces[length_index] = _PACK_UINT.pack(tablesize)
     return tablesize + 4
@@ -137,12 +260,18 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
 
 def encode_value(pieces: list[bytes], value: Any) -> int:
     """
-    Encode the value passed in and append it to the pieces list returning the the size of the
-    encoded value.
+    Encode the value passed in and append it to the pieces list returning the size of the encoded
+    value.
 
     :param pieces: Already encoded values
     :param value: The value to encode
+    :raises ValueError: if tables and arrays nest more than 32 deep, below this value.
     """
+    return _encode_value(pieces, value, 0)
+
+
+def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
+    """Encode a value enclosed by *depth* tables and arrays."""
     if isinstance(value, str):
         value = value.encode('UTF-8')
         pieces.append(_PACK_TAG_UINT.pack(b'S', len(value)))
@@ -156,26 +285,47 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         pieces.append(_PACK_TAG_BYTE.pack(b't', int(value)))
         return 2
     if isinstance(value, int):
+        is_plain_int = type(value) is int
+        if not is_plain_int:
+            for marker, tag, packer in _INTEGER_MARKERS:
+                if not isinstance(value, marker):
+                    continue
+                try:
+                    pieces.append(packer.pack(tag, value))
+                except struct.error:
+                    raise exceptions.UnencodableIntegerError(value) from None
+                return packer.size
+        if is_plain_int or not isinstance(value, LongLong):
+            try:
+                pieces.append(_PACK_TAG_INT.pack(b'I', value))
+                return 5
+            except struct.error:
+                pass
+        # A LongLong, or an int too wide for a long ('I'), is a long-long
+        # ('l'). Nothing wider exists, so reject a value outside signed 64-bit
+        # rather than let struct.error escape.
         try:
-            packed = _PACK_TAG_INT.pack(b'I', value)
-            pieces.append(packed)
-            return 5
-        except struct.error:
-            # Too wide for a long ('I'), so fall back to a long-long ('l'). A
-            # Python int outside signed 64-bit has no wider AMQP field-table
-            # integer type, so reject it rather than let struct.error escape.
-            if not -2**63 <= value < 2**63:
-                raise exceptions.UnencodableLongError(value) from None
             pieces.append(_PACK_TAG_LONG_LONG.pack(b'l', value))
-            return 9
-    elif isinstance(value, float):
+        except struct.error:
+            raise exceptions.UnencodableLongError(value) from None
+        return 9
+    if isinstance(value, float):
+        # RabbitMQ fails to parse a non-finite double and closes the whole
+        # connection with 541 INTERNAL_ERROR, so reject it before sending.
+        if not math.isfinite(value):
+            raise exceptions.UnencodableFloatError(value)
+        if isinstance(value, Float):
+            # struct rounds to the nearest single, raising only past FLT_MAX's rounding range.
+            try:
+                pieces.append(_PACK_TAG_FLOAT.pack(b'f', value))
+            except OverflowError:
+                raise exceptions.UnencodableFloatError(value) from None
+            return 5
         # A Python float is a C double, so 'd' is the lossless tag. It is also
-        # what decode_value yields for both 'f' and 'd'. Non-finite values
-        # (inf, nan) are valid IEEE-754 doubles and encode losslessly, unlike
-        # decimal.Decimal, which has no wire representation for them.
+        # what decode_value yields for both 'f' and 'd'.
         pieces.append(_PACK_TAG_DOUBLE.pack(b'd', value))
         return 9
-    elif isinstance(value, decimal.Decimal):
+    if isinstance(value, decimal.Decimal):
         if not value.is_finite():
             raise exceptions.UnencodableDecimalError(value)
         # Derive the mantissa and scale from as_tuple() using integer
@@ -185,6 +335,10 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         # passes the range check below and encodes as a different number.
         sign, digits, exponent = value.as_tuple()
         assert isinstance(exponent, int)  # guaranteed by is_finite() above
+        # A nonzero mantissa in signed 32-bit has at most 10 digits; reject
+        # longer ones before the mantissa is built or scaled.
+        if len(digits) + max(exponent, 0) > 10 and any(digits):
+            raise exceptions.UnencodableDecimalError(value)
         raw = 0
         for digit in digits:
             raw = raw * 10 + digit
@@ -195,7 +349,8 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
         else:
             # per spec, the "decimals" octet is unsigned (!)
             decimals = 0
-            raw *= 10**exponent
+            if raw:
+                raw *= 10**exponent
         # 4.2.5.3: the scale is an unsigned octet and the value a signed long;
         # a Decimal whose scale or mantissa doesn't fit those bounds has no
         # AMQP decimal representation.
@@ -203,8 +358,16 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
             raise exceptions.UnencodableDecimalError(value)
         pieces.append(_PACK_TAG_BYTE_INT.pack(b'D', decimals, raw))
         return 6
-    elif isinstance(value, datetime):
-        seconds = calendar.timegm(value.utctimetuple())
+    if isinstance(value, datetime):
+        # utctimetuple() overflows when an aware value's UTC date crosses MINYEAR or MAXYEAR (#1912).
+        # Plain types and one offset lookup keep a subclass or a fickle tzinfo out of the result.
+        offset = datetime.utcoffset(value)
+        delta = datetime(value.year, value.month, value.day, value.hour,
+                         value.minute, value.second,
+                         value.microsecond) - _NAIVE_EPOCH
+        if offset is not None:
+            delta -= offset
+        seconds = delta.days * 86400 + delta.seconds
         # 'T' is an unsigned 64-bit POSIX time (see decode_value), so a
         # datetime before the Unix epoch is negative and has no AMQP timestamp
         # representation. Reject it rather than let struct.error escape.
@@ -212,22 +375,23 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
             raise exceptions.UnencodableTimestampError(value)
         pieces.append(_PACK_TAG_UNSIGNED_LONG_LONG.pack(b'T', seconds))
         return 9
-    elif isinstance(value, dict):
+    if isinstance(value, dict):
         pieces.append(b'F')
-        return 1 + encode_table(pieces, value)
-    elif isinstance(value, list):
+        return 1 + _encode_table(pieces, value, depth)
+    if isinstance(value, list):
+        if depth > _MAX_FIELD_NESTING_DEPTH:
+            raise ValueError(_NESTING_MESSAGE)
         list_pieces: list[Any] = []
         for val in value:
-            encode_value(list_pieces, val)
+            _encode_value(list_pieces, val, depth + 1)
         piece = b''.join(list_pieces)
         pieces.append(_PACK_TAG_UINT.pack(b'A', len(piece)))
         pieces.append(piece)
         return 5 + len(piece)
-    elif value is None:
+    if value is None:
         pieces.append(b'V')
         return 1
-    else:
-        raise exceptions.UnsupportedAMQPFieldException(pieces, value)
+    raise exceptions.UnsupportedAMQPFieldException(pieces, value)
 
 
 def decode_table(encoded: bytes,
@@ -238,16 +402,34 @@ def decode_table(encoded: bytes,
 
     :param encoded: The binary encoded data to decode
     :param offset: The starting byte offset
+    :raises: pika.exceptions.InvalidFrameError: if tables and arrays nest more than 32 deep, below
+        this table.
     """
+    return _decode_table(encoded, offset, 0)
+
+
+def _decode_table(encoded: bytes, offset: int,
+                  depth: int) -> tuple[dict[str | bytes, Any], int]:
+    """Decode a table enclosed by *depth* tables and arrays."""
+    if depth > _MAX_FIELD_NESTING_DEPTH:
+        raise _nesting_error()
     result = {}
     tablesize = _PACK_UINT.unpack_from(encoded, offset)[0]
     offset += 4
     limit = offset + tablesize
     while offset < limit:
         key, offset = decode_short_string(encoded, offset)
-        value, offset = decode_value(encoded, offset)
+        value, offset = _decode_value(encoded, offset, depth + 1)
         result[key] = value
     return result, offset
+
+
+class _FieldNestingError(exceptions.InvalidFrameError):
+    """Received field tables and arrays nest more than `_MAX_FIELD_NESTING_DEPTH` deep."""
+
+
+def _nesting_error() -> _FieldNestingError:
+    return _FieldNestingError(_NESTING_MESSAGE)
 
 
 def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:
@@ -260,7 +442,14 @@ def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:
     :returns: tuple of (decoded value, new offset). A `timestamp` is a u64, so one outside the range
         `datetime` can hold decodes to its raw integer seconds.
     :raises: pika.exceptions.InvalidFieldTypeException
+    :raises: pika.exceptions.InvalidFrameError: if tables and arrays nest more than 32 deep, below
+        this value.
     """
+    return _decode_value(encoded, offset, 0)
+
+
+def _decode_value(encoded: bytes, offset: int, depth: int) -> tuple[Any, int]:
+    """Decode a value enclosed by *depth* tables and arrays."""
     # Dispatch on the raw type-tag byte (avoids a bytes allocation per field);
     # the most common field types are checked first.
     value: Any
@@ -291,7 +480,7 @@ def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:
     # Long-Long Int (both 'l' and 'L' are signed per RabbitMQ and the
     # AMQP 0-9-1 errata; see rabbitmq/rabbitmq-server#1093)
     elif kind == _FIELD_LONG_LONG_INT_ALT:
-        value = _PACK_LONG_LONG.unpack_from(encoded, offset)[0]
+        value = LongLong(_PACK_LONG_LONG.unpack_from(encoded, offset)[0])
         offset += 8
 
     # Timestamp
@@ -312,16 +501,18 @@ def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:
 
     # Field Table
     elif kind == _FIELD_TABLE:
-        (value, offset) = decode_table(encoded, offset)
+        (value, offset) = _decode_table(encoded, offset, depth)
 
     # Field Array
     elif kind == _FIELD_ARRAY:
+        if depth > _MAX_FIELD_NESTING_DEPTH:
+            raise _nesting_error()
         length = _PACK_UINT.unpack_from(encoded, offset)[0]
         offset += 4
         offset_end = offset + length
         value = []
         while offset < offset_end:
-            val, offset = decode_value(encoded, offset)
+            val, offset = _decode_value(encoded, offset, depth + 1)
             value.append(val)
 
     elif kind == _FIELD_BYTE_ARRAY:
@@ -357,7 +548,7 @@ def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:
 
     # Long-Long Int
     elif kind == _FIELD_LONG_LONG_INT:
-        value = _PACK_LONG_LONG.unpack_from(encoded, offset)[0]
+        value = LongLong(_PACK_LONG_LONG.unpack_from(encoded, offset)[0])
         offset += 8
 
     # Float
