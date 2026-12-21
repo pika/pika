@@ -210,6 +210,8 @@ class TwistedChannelTestCase(TestCase):
         d = self.channel.basic_consume(queue='testqueue')
         self.assertFailure(d, RuntimeError)
         assert d.called
+        # A Deferred left here is errbacked, unhandled, when the channel closes.
+        self.assertEqual(self.channel._calls, set())
 
     def test_basic_consume_errback_on_close(self):
         # Verify Deferreds that haven't had their callback invoked errback when
@@ -297,6 +299,7 @@ class TwistedChannelTestCase(TestCase):
         d = self.channel.queue_declare(queue='testqueue')
         self.assertFailure(d, RuntimeError)
         assert d.called
+        self.assertEqual(self.channel._calls, set())
 
     def test_method_not_wrapped(self):
         # Test that only methods that can be wrapped are wrapped.
@@ -554,6 +557,12 @@ class TwistedChannelTestCase(TestCase):
             # Defaults
             mandatory=False,
             properties=None)
+        assert d.called
+
+    def test_basic_publish_failure_returns_a_failed_deferred(self):
+        self.pika_channel.basic_publish.side_effect = RuntimeError('testing')
+        d = self.channel.basic_publish('', '', b'')
+        self.assertFailure(d, RuntimeError)
         assert d.called
 
     @pytest.mark.timeout(5)
