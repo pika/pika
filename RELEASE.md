@@ -120,6 +120,7 @@ It answers "is this ready" in one command, and `tag` runs the same set:
 - The version is one this scheme can publish, and **sorts above the newest released version**. Equality with the current version is not enough: on `main` at 1.4.0 the arithmetic happily produces `1.4.0b1`, which sorts below the published 1.4.4 and would publish a pre-release of a version that already shipped
 - `HISTORY.md` has an entry for the version
 - `HISTORY.md` and `.github/release-notes-preamble.md` still agree on the upgrade notes. They are a pair, and they drifted twice by hand while being written. Agreement means the preamble *starts with* what `HISTORY.md` says, compared from the `## Upgrading` heading so the introductory paragraph counts; the preamble may add release-notes-only material at the end, and does, since it closes by pointing at the changelog. An absent or empty preamble agrees vacuously, because the workflow treats both as "generated notes only"
+- The preamble's `## Upgrading to X.Y.Z` heading names the version being released, or its base version for a pre-release, so notes left from the previous release are not published again. An absent or empty preamble passes
 - PyPI does not already hold the version
 
 ### What makes the tag trigger fire
