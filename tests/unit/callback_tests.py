@@ -481,3 +481,23 @@ class CallbackTests(unittest.TestCase):
         test_instance.method = MethodObj()
         self.assertFalse(
             self.obj._arguments_match(self._callback_dict, [test_instance]))
+
+    def test_name_or_value_int(self):
+        self.assertEqual(callback.name_or_value(42), '42')
+
+    def test_pending_missing_key_under_existing_prefix(self):
+        self.obj.add(self.PREFIX, self.KEY, self.callback_mock)
+        self.assertIsNone(self.obj.pending(self.PREFIX, 'Other Key'))
+
+    def test_process_with_arguments_filter(self):
+        self.obj.add(self.PREFIX,
+                     self.KEY,
+                     self.callback_mock,
+                     one_shot=False,
+                     arguments={'foo': 'bar'})
+        self.assertTrue(
+            self.obj.process(self.PREFIX, self.KEY, self, {'foo': 'baz'}))
+        self.callback_mock.assert_not_called()
+        self.assertTrue(
+            self.obj.process(self.PREFIX, self.KEY, self, {'foo': 'bar'}))
+        self.callback_mock.assert_called_once_with({'foo': 'bar'})
