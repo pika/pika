@@ -292,6 +292,41 @@ class DataTests(unittest.TestCase):
             pieces, datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=NoOffset()))
         self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
 
+    def test_encode_timestamp_ignores_a_subclass_subtraction(self):
+
+        class Shifted(datetime.datetime):
+
+            def __sub__(self, other):
+                return datetime.timedelta(days=1)
+
+        pieces = []
+        data.encode_value(pieces, Shifted(1970, 1, 1, 0, 0, 1))
+        self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_uses_one_utc_offset_lookup(self):
+
+        class Fickle(datetime.tzinfo):
+            calls = 0
+
+            def utcoffset(self, dt):
+                Fickle.calls += 1
+                if Fickle.calls % 2:
+                    return None
+                return datetime.timedelta(0)
+
+        class Overriding(datetime.datetime):
+
+            def utcoffset(self):
+                return datetime.timedelta(hours=1)
+
+        for value in (datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=Fickle()),
+                      Overriding(1970, 1, 1, 0, 0, 1)):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, value)
+                self.assertEqual(b''.join(pieces),
+                                 b'T' + (1).to_bytes(8, 'big'))
+
     def test_encode_timestamp_naive_treated_as_utc(self):
         pieces = []
         data.encode_value(pieces, datetime.datetime(1970, 1, 1, 0, 0, 1))
