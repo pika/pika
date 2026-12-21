@@ -280,6 +280,18 @@ class DataTests(unittest.TestCase):
         self.assertEqual(b''.join(pieces),
                          b'T' + (253402304399).to_bytes(8, 'big'))
 
+    def test_encode_timestamp_without_a_utc_offset_treated_as_utc(self):
+
+        class NoOffset(datetime.tzinfo):
+
+            def utcoffset(self, dt):
+                return None
+
+        pieces = []
+        data.encode_value(
+            pieces, datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=NoOffset()))
+        self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
+
     def test_encode_timestamp_naive_treated_as_utc(self):
         pieces = []
         data.encode_value(pieces, datetime.datetime(1970, 1, 1, 0, 0, 1))

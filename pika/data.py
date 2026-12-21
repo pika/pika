@@ -256,14 +256,11 @@ def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
         pieces.append(_PACK_TAG_BYTE_INT.pack(b'D', decimals, raw))
         return 6
     if isinstance(value, datetime):
-        # Subtract the epoch rather than converting through utctimetuple():
-        # that conversion overflows when an aware value near MINYEAR or
-        # MAXYEAR crosses into the neighbouring year in UTC. A naive value
-        # is treated as UTC, as before.
-        if value.tzinfo is None:
-            delta = value - datetime(1970, 1, 1)
+        # utctimetuple() overflows when an aware value's UTC date crosses MINYEAR or MAXYEAR (#1912).
+        if value.utcoffset() is None:
+            delta = value - _EPOCH.replace(tzinfo=None)
         else:
-            delta = value - datetime(1970, 1, 1, tzinfo=timezone.utc)
+            delta = value - _EPOCH
         seconds = delta.days * 86400 + delta.seconds
         # 'T' is an unsigned 64-bit POSIX time (see decode_value), so a
         # datetime before the Unix epoch is negative and has no AMQP timestamp
