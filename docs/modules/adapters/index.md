@@ -101,6 +101,9 @@ while True:
     # Don't recover on channel errors
     except pika.exceptions.AMQPChannelError:
         break
+    # Don't recover when channel_max is reached; the connection is still open
+    except pika.exceptions.NoFreeChannels:
+        break
     # Recover on all other connection errors
     except pika.exceptions.AMQPConnectionError:
         continue

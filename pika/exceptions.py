@@ -123,12 +123,22 @@ class ProbableAccessDeniedError(AMQPConnectionError):
 
 
 class NoFreeChannels(AMQPConnectionError):
+    """No channel number is free within the negotiated `channel_max`; the connection stays open."""
+
+    @override
+    def __init__(self,
+                 *args,
+                 host: str | None = None,
+                 port: int | None = None) -> None:
+        super().__init__(*(args or
+                           ('The connection has run out of free channels',)),
+                         host=host,
+                         port=port)
 
     @override
     def __repr__(self) -> str:
-        return (
-            f'{self.__class__.__name__}: The connection has run out of free channels'
-            f'{self._host_port_suffix()}')
+        detail = self.args[0] if len(self.args) == 1 else self.args
+        return f'{self.__class__.__name__}: {detail}{self._host_port_suffix()}'
 
 
 class ConnectionWrongStateError(AMQPConnectionError):
