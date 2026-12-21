@@ -285,6 +285,8 @@ class TwistedChannel:
             try:
                 method(*args, **kwargs)
             except Exception:
+                # The channel's close would otherwise errback `d`, which nothing holds (#1901).
+                self._calls.discard(d)
                 return defer.fail()
             return d
 
@@ -498,6 +500,7 @@ class TwistedChannel:
                 callback=on_consume_ok,
             )
         except Exception:
+            self._calls.discard(d)
             return defer.fail()
 
         return d
@@ -618,11 +621,14 @@ class TwistedChannel:
         """
         if self._closed:
             return defer.fail(self._closed)
-        self._channel.basic_publish(exchange=exchange,
-                                    routing_key=routing_key,
-                                    body=body,
-                                    properties=properties,
-                                    mandatory=mandatory)
+        try:
+            self._channel.basic_publish(exchange=exchange,
+                                        routing_key=routing_key,
+                                        body=body,
+                                        properties=properties,
+                                        mandatory=mandatory)
+        except Exception:
+            return defer.fail()
         if not self._delivery_confirmation:
             # `Channel.basic_publish()` returns nothing, so without delivery
             # confirmation there is no result to report beyond completion.
