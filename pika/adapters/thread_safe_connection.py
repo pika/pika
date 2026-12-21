@@ -2365,7 +2365,7 @@ class Connection:
                     LOGGER.exception('Failed to record the IOLoop close reason')
                 with self._channel_waiters_lock:
                     for evt, err in self._blocking_waiters:
-                        if err[0] is None:
+                        if not evt.is_set() and err[0] is None:
                             err[0] = self._closed_reason or reason
                         evt.set()
                     self._blocking_waiters.clear()
@@ -2431,8 +2431,10 @@ class Connection:
         self._connection.ioloop.stop()
         with self._channel_waiters_lock:
             self._record_closed_reason(reason)
+            # A set event is a finished wait: its result or error stands (#1913).
             for evt, err in self._blocking_waiters:
-                err[0] = reason
+                if not evt.is_set():
+                    err[0] = reason
                 evt.set()
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
@@ -2848,7 +2850,7 @@ class Connection:
                 Exception('connection force-closed: ' +
                           (reason or 'broker did not respond to close')))
             for event, error in self._blocking_waiters:
-                if error[0] is None:
+                if not event.is_set() and error[0] is None:
                     error[0] = self._closed_reason
                 event.set()
             self._blocking_waiters.clear()

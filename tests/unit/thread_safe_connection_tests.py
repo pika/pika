@@ -4961,6 +4961,40 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
         self.assertIsInstance(reasons_at_close[0], AMQPConnectionError)
 
+    def _finished_and_pending_waiters(self, conn):
+        finished = (threading.Event(), [None])
+        finished[0].set()
+        pending = (threading.Event(), [None])
+        with conn._channel_waiters_lock:
+            conn._blocking_waiters.extend([finished, pending])
+        return finished, pending
+
+    def test_every_close_path_leaves_a_finished_wait_its_outcome(self):
+        # An RPC's reply and Connection.Close can be processed in one IOLoop turn, before the
+        # caller wakes and unregisters (#1913).
+        reason = Exception('gone')
+
+        def connection_closed(conn, mock_conn, _mock_ioloop):
+            conn._on_connection_closed(mock_conn, reason)
+
+        def forced_close(conn, _mock_conn, _mock_ioloop):
+            conn._record_forced_close('stuck')
+
+        def ioloop_crash(conn, _mock_conn, mock_ioloop):
+            with contextlib.suppress(BaseException), patch.object(
+                    conn, '_drain_pools_after_ioloop'):
+                self._run_ioloop_body_again(conn, mock_ioloop,
+                                            RuntimeError('crash'))
+
+        for close in (connection_closed, forced_close, ioloop_crash):
+            with self.subTest(close=close.__name__):
+                conn, mock_conn, mock_ioloop = self._make_connection()
+                finished, pending = self._finished_and_pending_waiters(conn)
+                close(conn, mock_conn, mock_ioloop)
+                self.assertIsNone(finished[1][0])
+                self.assertTrue(pending[0].is_set())
+                self.assertIsNotNone(pending[1][0])
+
     def test_a_failure_recording_the_reason_still_releases_every_caller(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         thread, result = self._block_a_publisher(conn)
