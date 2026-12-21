@@ -14,6 +14,8 @@ A heartbeat callable that raises, or returns an invalid value, while the connect
 
 `TwistedChannel.basic_publish` now reports an error from the underlying publish, such as an unencodable header, as a failed `Deferred`, as its other methods do, instead of raising it (#1901).
 
+`TwistedProtocolConnection.ready` now errbacks with the error that ended the connection attempt, such as `ProbableAuthenticationError`, or a `StreamLostError` whose `__cause__` is the frame that failed to decode, as the other adapters report it. It used to errback with `AMQPConnectionError(1)` whatever happened (#1905).
+
 ## Upgrading to 1.5.2
 
 Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.
