@@ -891,6 +891,29 @@ class ChannelTests(unittest.TestCase):
                           mock_on_msg_callback, False, False, consumer_tag,
                           None, mock_callback)
 
+    def test_basic_consume_that_fails_to_encode_leaves_no_consumer(self):
+        self.obj._set_state(self.obj.OPEN)
+
+        def encode(_channel_number, method, _content=None):
+            method.encode()
+
+        self.connection._send_method.side_effect = encode
+
+        with self.assertRaises(exceptions.UnsupportedAMQPFieldException):
+            self.obj.basic_consume('test-queue',
+                                   mock.Mock(),
+                                   auto_ack=True,
+                                   consumer_tag='ctag1.0',
+                                   arguments={'x-bad': object()})
+
+        self.assertEqual(self.obj.consumer_tags, [])
+        self.assertEqual(self.obj._auto_ack_consumers, set())
+        self.connection._send_method.side_effect = None
+        self.assertEqual(
+            self.obj.basic_consume('test-queue',
+                                   mock.Mock(),
+                                   consumer_tag='ctag1.0'), 'ctag1.0')
+
     def test_basic_consume_consumers_callback_value(self):
         self.obj._set_state(self.obj.OPEN)
         consumer_tag = 'ctag1.0'

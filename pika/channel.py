@@ -479,15 +479,21 @@ class Channel:
             ...,
             Any] | None = self._on_eventok if callback is None else callback
 
-        self._rpc(
-            spec.Basic.Consume(queue=queue,
-                               consumer_tag=consumer_tag,
-                               no_ack=auto_ack,
-                               exclusive=exclusive,
-                               arguments=arguments or {}), rpc_callback,
-            [(spec.Basic.ConsumeOk, {
-                'consumer_tag': consumer_tag
-            })])
+        try:
+            self._rpc(
+                spec.Basic.Consume(queue=queue,
+                                   consumer_tag=consumer_tag,
+                                   no_ack=auto_ack,
+                                   exclusive=exclusive,
+                                   arguments=arguments or {}), rpc_callback,
+                [(spec.Basic.ConsumeOk, {
+                    'consumer_tag': consumer_tag
+                })])
+        except Exception:
+            # Nothing was sent, so the broker never saw this consumer (#1900).
+            del self._consumers[consumer_tag]
+            self._auto_ack_consumers.discard(consumer_tag)
+            raise
 
         return consumer_tag
 
