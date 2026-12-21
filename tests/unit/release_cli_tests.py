@@ -641,6 +641,19 @@ class NotesVersionTests(unittest.TestCase):
             problem = release.notes_version_problem('1.6.0')
         self.assertIn('the notes for 1.5.2, not for 1.6.0', problem)
 
+    def test_notes_named_for_the_prerelease_itself_pass(self):
+        with contextlib.ExitStack() as stack:
+            self._preamble(stack, '## Upgrading to 1.6.0b1\n\nNotes.\n')
+            self.assertEqual(release.notes_version_problem('1.6.0b1'), '')
+
+    def test_an_old_section_kept_below_the_new_one_fails(self):
+        with contextlib.ExitStack() as stack:
+            self._preamble(
+                stack, '## Upgrading to 1.6.0\n\nNew.\n\n'
+                '## Upgrading to 1.5.2\n\nOld.\n')
+            self.assertIn('the notes for 1.5.2',
+                          release.notes_version_problem('1.6.0'))
+
     def test_notes_without_a_versioned_heading_fail(self):
         with contextlib.ExitStack() as stack:
             self._preamble(stack, '## Upgrading\n\nNotes.\n')

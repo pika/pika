@@ -294,9 +294,9 @@ def notes_version_problem(version: str) -> str:
     Report whether the preamble's notes are for *version*, rather than left from the last release.
 
     After a release both files still hold that release's notes, and `notes_agree` passes them, so
-    without this check the next release would prepend the previous one's notes (#1927). The heading
-    names the base version, so `## Upgrading to 1.6.0` also serves 1.6.0b1. An absent or empty
-    preamble passes, as in `notes_agree`.
+    without this check the next release would prepend the previous one's notes (#1927). A heading
+    may name the version or its base version, so `## Upgrading to 1.6.0` also serves 1.6.0b1. An
+    absent or empty preamble passes, as in `notes_agree`.
 
     :param version: The version about to be released.
     :returns: The empty string when the notes are for *version*, else the problem.
@@ -312,12 +312,13 @@ def notes_version_problem(version: str) -> str:
     except release_version.InvalidVersion:
         # `readiness` already reports the unparseable version through `classify`.
         return ''
-    match = re.search(rf'^{UPGRADE_HEADING} to (\S+)\s*$', text, re.MULTILINE)
-    named = match.group(1) if match else None
-    if named == expected:
+    named = re.findall(rf'^{UPGRADE_HEADING} to (\S+)\s*$', text, re.MULTILINE)
+    # Every heading, not the first: an old section kept below the new one would publish too.
+    stale = [heading for heading in named if heading not in (version, expected)]
+    if named and not stale:
         return ''
-    found = f'the notes for {named}' if named else (
-        f'no {UPGRADE_HEADING!r} to X.Y.Z heading')
+    found = (f'the notes for {", ".join(stale)}'
+             if stale else f'no {UPGRADE_HEADING!r} to X.Y.Z heading')
     return (
         f'{PREAMBLE} has {found}, not for {expected}; update it, or delete it if '
         f'{version} needs no upgrade notes')
