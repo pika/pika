@@ -11,7 +11,7 @@ import msgpack
 from pydantic import BaseModel, field_validator
 
 import pika
-from pika.exceptions import AMQPConnectionError
+from pika.exceptions import AMQPConnectionError, NoFreeChannels
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,10 @@ class BasicPikaClient:
                 self.channel = self.connection.channel()
                 if self.connection.is_open:
                     break
+            # The connection stays open, and another attempt would not help.
+            except NoFreeChannels:
+                self.connection.close()
+                raise
             except AMQPConnectionError as e:
                 time.sleep(5)
                 tries += 1

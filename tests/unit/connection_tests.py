@@ -709,8 +709,8 @@ class ConnectionTests(unittest.TestCase):
         self.connection.params.channel_max = 1
         self.connection._create_channel = mock.Mock()
         for number in (None, 0, 2):
-            with self.subTest(number=number), self.assertRaises(
-                    exceptions.NoFreeChannels):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    exceptions.NoFreeChannels, '1 of channel_max 1 are in use'):
                 self.connection.channel(number)
         self.connection._create_channel.assert_not_called()
         self.assertEqual(list(self.connection._channels), [1])
@@ -737,7 +737,8 @@ class ConnectionTests(unittest.TestCase):
         }
         self.assertEqual(self.connection._next_channel_number(), 2)
         self.connection._channels[2] = closed_channel
-        with self.assertRaises(exceptions.NoFreeChannels):
+        with self.assertRaisesRegex(exceptions.NoFreeChannels,
+                                    'holds the only free number'):
             self.connection._next_channel_number()
 
     def test_channel_reuses_closed_number_at_negotiated_channel_max(self):

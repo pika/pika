@@ -1910,8 +1910,11 @@ class Connection(abc.ABC):
         # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
         in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
         if in_use >= limit:
-            raise exceptions.NoFreeChannels(host=self.params.host,
-                                            port=self.params.port)
+            raise exceptions.NoFreeChannels(
+                'The connection has run out of free channels: '
+                f'{in_use} of channel_max {limit} are in use',
+                host=self.params.host,
+                port=self.params.port)
 
     def _next_channel_number(self) -> int:
         """
@@ -1926,8 +1929,11 @@ class Connection(abc.ABC):
             if num not in self._channels:
                 return num
         # Leave a closed holder's number to an explicit reuse from its own close callbacks.
-        raise exceptions.NoFreeChannels(host=self.params.host,
-                                        port=self.params.port)
+        raise exceptions.NoFreeChannels(
+            'The connection has run out of free channels: a closed channel whose close '
+            f'callbacks are still running holds the only free number within channel_max {limit}',
+            host=self.params.host,
+            port=self.params.port)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """
