@@ -936,6 +936,94 @@ class ConnectionTests(unittest.TestCase):
 
         self.assertDictEqual(conn._client_properties, expectation)
 
+    def test_client_properties_capabilities_add_to_pika_flags(self):
+        override = {
+            'capabilities': {
+                'consumer_cancel_notify': False,
+                'custom_extension_flag': True,
+            },
+            'connection_name': 'custom name',
+        }
+        params = connection.ConnectionParameters(client_properties=override)
+
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        client_properties = conn._client_properties
+        self.assertEqual(client_properties['connection_name'], 'custom name')
+        self.assertDictEqual(
+            client_properties['capabilities'], {
+                'authentication_failure_close': True,
+                'basic.nack': True,
+                'connection.blocked': True,
+                'consumer_cancel_notify': True,
+                'custom_extension_flag': True,
+                'exchange_exchange_bindings': True,
+                'publisher_confirms': True,
+            })
+        self.assertDictEqual(params.client_properties['capabilities'], {
+            'consumer_cancel_notify': False,
+            'custom_extension_flag': True,
+        })
+        self.assertEqual(conn._client_properties, client_properties)
+
+    def test_client_properties_bytes_keys_cannot_override_pika_flags(self):
+        params = connection.ConnectionParameters(
+            client_properties={
+                b'capabilities': {
+                    b'consumer_cancel_notify': False
+                },
+                b'product': 'custom',
+            })
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        client_properties = conn._client_properties
+        self.assertNotIn(b'capabilities', client_properties)
+        self.assertEqual(client_properties['product'], 'custom')
+        self.assertIs(
+            client_properties['capabilities']['consumer_cancel_notify'], True)
+        self.assertNotIn(b'consumer_cancel_notify',
+                         client_properties['capabilities'])
+
+    def test_client_properties_str_and_bytes_capabilities_both_kept(self):
+        params = connection.ConnectionParameters(client_properties={
+            'capabilities': {
+                'a': True
+            },
+            b'capabilities': {
+                'b': True
+            },
+        })
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        capabilities = conn._client_properties['capabilities']
+        self.assertIs(capabilities['a'], True)
+        self.assertIs(capabilities['b'], True)
+
+    def test_client_properties_capabilities_set_later_not_a_dict_ignored(self):
+        params = connection.ConnectionParameters(client_properties={})
+        params.client_properties['capabilities'] = None
+        with mock.patch.object(ConstructibleConnection,
+                               '_adapter_connect_stream'):
+            conn = ConstructibleConnection(params)
+
+        self.assertIs(
+            conn._client_properties['capabilities']['consumer_cancel_notify'],
+            True)
+
+    def test_client_properties_capabilities_not_a_dict_raises(self):
+        for value in (None, False, 'custom', []):
+            for key in ('capabilities', b'capabilities'):
+                with self.subTest(value=value,
+                                  key=key), self.assertRaises(TypeError):
+                    connection.ConnectionParameters(
+                        client_properties={key: value})
+
     def test_close_channels(self):
         """Test closing all channels."""
         self.connection.connection_state = self.connection.CONNECTION_OPEN

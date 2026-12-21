@@ -46,6 +46,13 @@ LOGGER = logging.getLogger(__name__)
 _FRAME_OVERHEAD = spec.FRAME_HEADER_SIZE + spec.FRAME_END_SIZE
 
 
+def _str_key(key: Any) -> Any:
+    """Return an ASCII bytes field name as str, the form pika's own field names take."""
+    if isinstance(key, bytes) and key.isascii():
+        return key.decode('ascii')
+    return key
+
+
 class Parameters:
     """Base connection parameters class definition."""
 
@@ -229,7 +236,8 @@ class Parameters:
         :param value: None or dict of client properties used to override the
             fields in the default client properties reported to RabbitMQ via
             `Connection.StartOk` method.
-        :raises TypeError: if *value* is neither a dict nor None, or has a key that is not a str.
+        :raises TypeError: if *value* is neither a dict nor None, has a key that is not a str, or
+            has a `capabilities` value that is not a dict.
         :raises ValueError: if its tables and arrays nest more than 32 deep.
         :raises AMQPError: if a key or value cannot be encoded, for example
             `UnsupportedAMQPFieldException` for a value with no AMQP field type.
@@ -240,6 +248,13 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
+        if value is not None:
+            for key, capabilities in value.items():
+                if _str_key(key) == 'capabilities' and not isinstance(
+                        capabilities, dict):
+                    raise TypeError(
+                        'client_properties capabilities must be a dict, '
+                        f'but got {capabilities!r}')
         # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
         data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
@@ -672,7 +687,8 @@ class ConnectionParameters(Parameters):
             in asynchronous adapters or raising it in `BlockingConnection`.
         :param client_properties: None or dict of client properties used to
             override the fields in the default client properties reported to
-            RabbitMQ via `Connection.StartOk` method.
+            RabbitMQ via `Connection.StartOk` method. A `capabilities` dict adds
+            flags to pika's own, which keep their values.
         :param tcp_options: None or a dict of TCP options to set for socket
         :param max_inbound_message_body_size: The largest message body, in bytes, to accept
             from the broker, from 1 to 512 MiB; see
@@ -765,7 +781,8 @@ class URLParameters(Parameters):
         - client_properties:
             dict of client properties used to override the fields in the default
             client properties reported to RabbitMQ via `Connection.StartOk`
-            method
+            method. A `capabilities` dict adds flags to pika's own, which keep
+            their values.
         - connection_attempts:
             Specify how many times pika should try and reconnect before it gives up
         - frame_max:
@@ -1768,7 +1785,7 @@ class Connection(abc.ABC):
     @property
     def _client_properties(self) -> dict[str, Any]:
         """Return the client properties dictionary."""
-        properties = {
+        properties: dict[str, Any] = {
             'product': PRODUCT,
             'platform': f'Python {platform.python_version()}',
             'capabilities': {
@@ -1783,8 +1800,20 @@ class Connection(abc.ABC):
             'version': pika.__version__
         }
 
-        if self.params.client_properties:
-            properties.update(self.params.client_properties)
+        # bytes keys encode like str ones, so normalise them or a duplicate would reach the broker.
+        user_capabilities: dict[Any, Any] = {}
+        for key, value in (self.params.client_properties or {}).items():
+            key = _str_key(key)
+            if key != 'capabilities':
+                properties[key] = value
+            elif isinstance(value, dict):
+                user_capabilities.update(
+                    (_str_key(name), flag) for name, flag in value.items())
+        # pika's flags win: switching one off would break the features that rely on it (#1791).
+        properties['capabilities'] = {
+            **user_capabilities,
+            **properties['capabilities']
+        }
 
         return properties
 
