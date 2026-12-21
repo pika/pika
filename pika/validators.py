@@ -17,6 +17,19 @@ def require_string(value: Any, value_name: str) -> None:
         raise TypeError(f'{value_name} must be a str, but got {value!r}')
 
 
+def require_name(value: Any, value_name: str) -> None:
+    """
+    Require that value is a name the encoder can send: a str, or bytes.
+
+    :param value: The value to validate
+    :param value_name: Human-readable name of the value, used in error messages
+    :raises: TypeError
+    """
+    if not isinstance(value, (str, bytes)):
+        raise TypeError(
+            f'{value_name} must be a str or bytes, but got {value!r}')
+
+
 def require_callback(callback: Callable[..., Any],
                      callback_name: str = 'callback') -> None:
     """

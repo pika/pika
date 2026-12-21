@@ -2440,7 +2440,7 @@ class Connection:
 
     def _clean_up_after_ioloop(self, contain: bool) -> None:
         """
-        Report the publishes the IOLoop left unsent, then drain the pools, each step on its own.
+        Report the unsent publishes, drain the pools, then close the IOLoop, each step on its own.
 
         :param contain: Log a step's exception instead of raising it, once the other steps have run.
         """
@@ -2449,11 +2449,13 @@ class Connection:
             ('report unsent publishes',
              lambda: self._warn_unsent_publishes(final=True)),
             ('drain the pools', self._drain_pools_after_ioloop),
+            ('close the IOLoop', self._connection.ioloop.close),
         ):
             try:
                 step()
             except Exception as error:
-                if contain:
+                # Only the first failure is raised, so log any other.
+                if contain or failed is not None:
                     LOGGER.exception(
                         'Failed to %s after the IOLoop thread ended', label)
                 failed = failed or error
@@ -2588,6 +2590,7 @@ class Connection:
         :param timeout: Seconds to wait for Channel.OpenOk. Defaults to [`DEFAULT_RPC_TIMEOUT`][pika.adapters.thread_safe_connection.DEFAULT_RPC_TIMEOUT]
             (10 s). Pass ``None`` to wait indefinitely.
         :raises Exception: if the connection is closed before the channel opens.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         :raises TimeoutError: if *timeout* expires before the channel opens.
         """
         ready = threading.Event()

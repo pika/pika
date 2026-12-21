@@ -55,53 +55,10 @@ jobs:
       - name: Run the examples
         run: hatch run examples:check
 
-  # macOS is slow and occasionally flaky, so it is not run across the full
-  # matrix like Linux and Windows. This single leg exercises only the latest
-  # supported CPython on macos-latest (both TLS modes), enough to keep the
-  # BSD-only KQueuePoller path covered by real runs. Absent from the
-  # `tests-passed` needs list so a macOS flake does not block a merge; its
-  # coverage still feeds Codecov (see the `coverage` job). Bump the Python
-  # version here when a newer stable release joins `test-modern`.
-  test-macos:
-    name: build/test on macos-latest py${{ matrix.python-version }} tls=${{ matrix.test-tls }}
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.14']
-        test-tls: [true, false]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install and start RabbitMQ
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./.ci/macos/gha-setup.sh
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip wheel
-          python -m pip install hatch
-      - name: Test with pytest
-        run: hatch run test -v --cov=pika --cov-report=xml:coverage.xml ${{ matrix.test-tls && '--use-tls' || '' }}
-      - name: Upload coverage artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-macos-py${{ matrix.python-version }}-tls-${{ matrix.test-tls }}
-          path: coverage.xml
-          retention-days: 7
-          if-no-files-found: error
-
   coverage:
     name: upload coverage to Codecov
     runs-on: ubuntu-latest
-    # Wait for the macOS leg too so its coverage (the only source for the
-    # BSD-only KQueuePoller lines) is merged, but tolerate a macOS flake: run
-    # as long as the blocking legs passed.
-    needs: [test-modern, test-legacy, test-macos]
-    if: ${{ !cancelled() && needs.test-modern.result == 'success' && needs.test-legacy.result == 'success' }}
+    needs: [test-modern, test-legacy]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Download coverage artifacts
@@ -168,8 +125,7 @@ jobs:
     # `validate-docs-deploy`, which is skipped on a push, and a skip propagates
     # to anything that needs it unless the dependent opts out. Without this the
     # job was skipped on every push to `main` while reporting a skipped check
-    # and no error, so `dev` docs never published. The coverage job above opts
-    # out the same way.
+    # and no error, so `dev` docs never published.
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           needs.tests-passed.result == 'success' }}

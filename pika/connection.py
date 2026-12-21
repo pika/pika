@@ -27,11 +27,12 @@ from urllib.parse import parse_qs as url_parse_qs
 from urllib.parse import unquote as url_unquote
 from urllib.parse import urlparse
 
+import pika._utils
 import pika.callback
 import pika.channel
 import pika.credentials
 import pika.heartbeat
-from pika import exceptions, frame, spec, validators
+from pika import data, exceptions, frame, spec, validators
 from pika._utils import override
 
 if TYPE_CHECKING:
@@ -183,7 +184,7 @@ class Parameters:
             if not isinstance(value, numbers.Real):
                 raise TypeError('blocked_connection_timeout must be a Real '
                                 f'number, but got {value!r}')
-            if value < 0:
+            if value < 0 or pika._utils.is_nan(value):
                 raise ValueError('blocked_connection_timeout must be >= 0, but '
                                  f'got {value!r}')
         self._blocked_connection_timeout = value
@@ -228,6 +229,10 @@ class Parameters:
         :param value: None or dict of client properties used to override the
             fields in the default client properties reported to RabbitMQ via
             `Connection.StartOk` method.
+        :raises TypeError: if *value* is neither a dict nor None, or has a key that is not a str.
+        :raises ValueError: if its tables and arrays nest more than 32 deep.
+        :raises AMQPError: if a key or value cannot be encoded, for example
+            `UnsupportedAMQPFieldException` for a value with no AMQP field type.
         """
         if not isinstance(value, (
                 dict,
@@ -235,6 +240,8 @@ class Parameters:
         )):
             raise TypeError('client_properties must be dict or None, '
                             f'but got {value!r}')
+        # Fail on assignment rather than on the IOLoop when Connection.StartOk is encoded.
+        data.encode_table([], value)
         # Copy the mutable object to avoid accidental side-effects
         self._client_properties = copy.deepcopy(value)
 
@@ -465,11 +472,14 @@ class Parameters:
         """
         :param value: interval between socket connection attempts;
             see also `connection_attempts`.
+        :raises ValueError: if *value* is NaN.
 
         """
         if not isinstance(value, numbers.Real):
             raise TypeError(
                 f'retry_delay must be a float or int, but got {value!r}')
+        if pika._utils.is_nan(value):
+            raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
         self._retry_delay = value
 
     @property
@@ -493,7 +503,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('socket_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'socket_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -524,7 +534,7 @@ class Parameters:
             if isinstance(value, bool) or not isinstance(value, numbers.Real):
                 raise TypeError('stack_timeout must be a float or int, '
                                 f'but got {value!r}')
-            if value <= 0:
+            if value <= 0 or pika._utils.is_nan(value):
                 raise ValueError(
                     f'stack_timeout must be > 0, but got {value!r}')
             value = float(value)
@@ -1459,6 +1469,9 @@ class Connection(abc.ABC):
             `bool`.
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
+        :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
+            without *channel_number*, the only free number within it belongs to a closed channel
+            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
@@ -1479,11 +1492,15 @@ class Connection(abc.ABC):
             raise ValueError(
                 f'channel_number must be between 1 and {pika.channel.MAX_CHANNELS}, '
                 f'but got {channel_number!r}')
-        elif channel_number in self._channels:
-            existing = self._channels[channel_number]
-            if not existing.is_closed:
-                raise ValueError(
-                    f'channel_number {channel_number} is already in use')
+        elif (channel_number in self._channels and
+              not self._channels[channel_number].is_closed):
+            raise ValueError(
+                f'channel_number {channel_number} is already in use')
+        else:
+            self._check_free_channel()
+
+        existing = self._channels.get(channel_number)
+        if existing is not None:
             existing._cleanup()
 
         self._channels[channel_number] = self._create_channel(
@@ -1867,17 +1884,33 @@ class Connection(abc.ABC):
         """
         return isinstance(value, frame.ProtocolHeader)
 
-    def _next_channel_number(self) -> int:
-        """Return the next available channel number or raise an exception."""
+    def _check_free_channel(self) -> None:
+        """Raise `NoFreeChannels` if another channel would exceed the negotiated `channel_max`."""
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
-        if len(self._channels) >= limit:
+        if len(self._channels) < limit:
+            return
+        # A closed channel no longer counts: the broker frees it before sending CloseOk, or on
+        # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
+        in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
+        if in_use >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
                                             port=self.params.port)
 
-        for num in range(1, len(self._channels) + 1):
+    def _next_channel_number(self) -> int:
+        """
+        Return the lowest number within `channel_max` that no channel holds.
+
+        :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`, or a
+            closed channel whose close callbacks are still running holds the only free number.
+        """
+        self._check_free_channel()
+        limit = self.params.channel_max or pika.channel.MAX_CHANNELS
+        for num in range(1, min(limit, len(self._channels) + 1) + 1):
             if num not in self._channels:
                 return num
-        return len(self._channels) + 1
+        # Leave a closed holder's number to an explicit reuse from its own close callbacks.
+        raise exceptions.NoFreeChannels(host=self.params.host,
+                                        port=self.params.port)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """
@@ -2149,15 +2182,20 @@ class Connection(abc.ABC):
         self._frame_max_tuned = True
 
         if callable(self.params.heartbeat):
-            ret_heartbeat = self.params.heartbeat(self,
-                                                  method_frame.method.heartbeat)
-            if ret_heartbeat is None or callable(ret_heartbeat):
-                # Enforce callback-specific restrictions on callback's return value
-                raise TypeError('heartbeat callback must not return None '
-                                f'or callable, but got {ret_heartbeat!r}')
+            try:
+                ret_heartbeat = self.params.heartbeat(
+                    self, method_frame.method.heartbeat)
+                if ret_heartbeat is None or callable(ret_heartbeat):
+                    # Enforce callback-specific restrictions on callback's return value
+                    raise TypeError('heartbeat callback must not return None '
+                                    f'or callable, but got {ret_heartbeat!r}')
 
-            # Leave it to heartbeat setter deal with the rest of the validation
-            self.params.heartbeat = ret_heartbeat
+                # Leave it to heartbeat setter deal with the rest of the validation
+                self.params.heartbeat = ret_heartbeat
+            except Exception as error:
+                LOGGER.exception('Error processing the heartbeat callback.')
+                self._terminate_stream(error)
+                return
 
         # Negotiate heartbeat timeout
         self.params.heartbeat = self._tune_heartbeat_timeout(
@@ -2316,9 +2354,13 @@ class Connection(abc.ABC):
             self._remove_callbacks(
                 0, [spec.Connection.Blocked, spec.Connection.Unblocked])
 
-        if not self._opened and isinstance(
+        cause = self._error.__cause__
+        # Guess from the state only when the peer ended the stream (no cause, an OSError, or a
+        # broker Close); a failure raised while handling a frame stays a StreamLostError (#1886).
+        peer_ended = cause is None or isinstance(cause, OSError)
+        if (not self._opened and peer_ended and isinstance(
                 self._error,
-            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker)):
+            (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):
             # Heuristically deduce error based on connection state
             original_error = self._error
             deduced_error: Exception | None = None

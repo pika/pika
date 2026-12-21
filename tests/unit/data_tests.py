@@ -5,6 +5,7 @@ import decimal
 import struct
 import unittest
 from collections import OrderedDict
+from enum import IntEnum
 from typing import ClassVar
 
 from pika import data, exceptions, frame, spec
@@ -28,6 +29,17 @@ def _nested_table(containers, kinds='F'):
     return struct.pack('>I', len(body)) + body
 
 
+def _nested_python_table(containers, kinds='F'):
+    """Build a dict holding *containers* dicts and lists, counting itself."""
+    value = 1
+    for index in range(containers - 1):
+        if kinds[index % len(kinds)] == 'A':
+            value = [value]
+        else:
+            value = {'k': value}
+    return {'k': value}
+
+
 def _containers(value):
     count = 0
     while isinstance(value, (dict, list)):
@@ -36,7 +48,45 @@ def _containers(value):
     return count, value
 
 
+class _UnexpandableExponent(int):
+    """An exponent whose power of ten fails, so expanding it fails the test."""
+
+    def __rpow__(self, base):
+        raise AssertionError('the exponent was expanded')
+
+
+_UNEXPANDABLE_EXPONENT = _UnexpandableExponent(10**8)
+
+
+class _UnbuildableDigits(tuple):
+    """Digits that fail past the first, so building the mantissa fails the test."""
+
+    def __iter__(self):
+        yield self[0]
+        raise AssertionError('the mantissa was built')
+
+
+class _UnexpandableDecimal(decimal.Decimal):
+    """A one-valued Decimal whose as_tuple() reports the given digits and exponent."""
+
+    def __new__(cls, digits, exponent, sign=0):
+        self = super().__new__(cls, 1)
+        self._tuple = decimal.DecimalTuple(sign, digits, exponent)
+        return self
+
+    def as_tuple(self):
+        return self._tuple
+
+
 class DataTests(unittest.TestCase):
+
+    INTEGER_MARKERS = (
+        (data.ShortShortInt, b'b', '>b', -128, 127),
+        (data.ShortShortUInt, b'B', '>B', 0, 255),
+        (data.ShortInt, b's', '>h', -32768, 32767),
+        (data.ShortUInt, b'u', '>H', 0, 65535),
+        (data.LongUInt, b'i', '>I', 0, 4294967295),
+    )
 
     FIELD_TBL_ENCODED = (
         b'\x00\x00\x00\xff'
@@ -173,6 +223,78 @@ class DataTests(unittest.TestCase):
     def test_long_long_arithmetic_returns_int(self):
         self.assertIs(type(data.LongLong(5) + 1), int)
 
+    def test_integer_marker_boundaries_roundtrip(self):
+        for marker, tag, fmt, minimum, maximum in self.INTEGER_MARKERS:
+            for value in (minimum, maximum):
+                with self.subTest(tag=tag, value=value):
+                    encoded = tag + struct.pack(fmt, value)
+                    pieces = []
+                    length = data.encode_value(pieces, marker(value))
+                    self.assertEqual(b''.join(pieces), encoded)
+                    self.assertEqual(length, len(encoded))
+                    decoded, offset = data.decode_value(encoded, 0)
+                    self.assertIs(type(decoded), int)
+                    self.assertEqual(decoded, value)
+                    self.assertEqual(offset, len(encoded))
+
+    def test_out_of_range_integer_marker_raises(self):
+        for marker, tag, _, minimum, maximum in self.INTEGER_MARKERS:
+            for value in (minimum - 1, maximum + 1):
+                with self.subTest(tag=tag, value=value):
+                    with self.assertRaises(
+                            exceptions.UnencodableIntegerError) as raised:
+                        data.encode_value([], marker(value))
+                    self.assertIs(type(raised.exception),
+                                  exceptions.UnencodableIntegerError)
+                    self.assertIn(f'{marker.__name__}({value})',
+                                  str(raised.exception))
+
+    def test_every_out_of_range_integer_raises_unencodable_integer_error(self):
+        for value in (2**63, data.LongLong(2**63), data.ShortInt(2**15)):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableIntegerError,
+                                  data.encode_value, [], value)
+
+    def test_marker_subclass_keeps_the_marker_tag(self):
+
+        class Level(data.ShortShortUInt):
+            pass
+
+        pieces = []
+        data.encode_value(pieces, Level(5))
+        self.assertEqual(b''.join(pieces), b'B\x05')
+
+    def test_float_subclass_other_than_float_marker_encodes_as_double(self):
+
+        class Double(float):
+            pass
+
+        pieces = []
+        data.encode_value(pieces, Double(0.1))
+        self.assertEqual(b''.join(pieces), b'd' + struct.pack('>d', 0.1))
+
+    def test_integer_marker_arithmetic_returns_int(self):
+        for marker, tag, _, _, _ in self.INTEGER_MARKERS:
+            with self.subTest(tag=tag):
+                self.assertIs(type(marker(5) + 1), int)
+
+    def test_int_enum_encodes_as_plain_int(self):
+
+        class Number(IntEnum):
+            SMALL = 5
+            LARGE = 2**31
+
+        cases = (
+            (Number.SMALL, b'I', '>i'),
+            (Number.LARGE, b'l', '>q'),
+        )
+        for value, tag, fmt in cases:
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, value)
+                self.assertEqual(b''.join(pieces),
+                                 tag + struct.pack(fmt, value))
+
     def test_bytes_table_key_is_encoded_as_is(self):
         pieces = []
         data.encode_table(pieces, {b'k\xff': 1})
@@ -219,6 +341,82 @@ class DataTests(unittest.TestCase):
         self.assertRaises(exceptions.UnencodableTimestampError,
                           data.encode_value, [], value)
 
+    def test_encode_timestamp_min_year_aware_before_epoch(self):
+        # Converting this to UTC crosses MINYEAR; it is pre-epoch and must
+        # raise UnencodableTimestampError, not a bare OverflowError.
+        value = datetime.datetime.min.replace(
+            tzinfo=datetime.timezone(datetime.timedelta(hours=1)))
+        self.assertRaises(exceptions.UnencodableTimestampError,
+                          data.encode_value, [], value)
+
+    def test_encode_timestamp_max_year_aware(self):
+        # UTC is 10000-01-01T00:59:59, which fits the u64 field; converting
+        # through utctimetuple() overflowed past MAXYEAR.
+        value = datetime.datetime.max.replace(
+            tzinfo=datetime.timezone(datetime.timedelta(hours=-1)))
+        pieces = []
+        data.encode_value(pieces, value)
+        # 10000-01-01T00:59:59 UTC in POSIX seconds; decoding it back would
+        # overflow datetime, so assert on the packed field.
+        self.assertEqual(b''.join(pieces),
+                         b'T' + (253402304399).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_without_a_utc_offset_treated_as_utc(self):
+
+        class NoOffset(datetime.tzinfo):
+
+            def utcoffset(self, dt):
+                return None
+
+        pieces = []
+        data.encode_value(
+            pieces, datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=NoOffset()))
+        self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_ignores_a_subclass_subtraction(self):
+
+        class Shifted(datetime.datetime):
+
+            def __sub__(self, other):
+                return datetime.timedelta(days=1)
+
+        pieces = []
+        data.encode_value(pieces, Shifted(1970, 1, 1, 0, 0, 1))
+        self.assertEqual(b''.join(pieces), b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_uses_one_utc_offset_lookup(self):
+
+        class Fickle(datetime.tzinfo):
+            calls = 0
+
+            def utcoffset(self, dt):
+                Fickle.calls += 1
+                if Fickle.calls % 2:
+                    return None
+                return datetime.timedelta(0)
+
+        class Overriding(datetime.datetime):
+
+            def utcoffset(self):
+                return datetime.timedelta(hours=1)
+
+        for value in (datetime.datetime(1970, 1, 1, 0, 0, 1, tzinfo=Fickle()),
+                      Overriding(1970, 1, 1, 0, 0, 1)):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, value)
+                self.assertEqual(b''.join(pieces),
+                                 b'T' + (1).to_bytes(8, 'big'))
+
+    def test_encode_timestamp_naive_treated_as_utc(self):
+        pieces = []
+        data.encode_value(pieces, datetime.datetime(1970, 1, 1, 0, 0, 1))
+        decoded, _ = data.decode_value(b''.join(pieces), 0)
+        self.assertEqual(
+            decoded,
+            datetime.datetime(1970, 1, 1, 0, 0, 1,
+                              tzinfo=datetime.timezone.utc))
+
     def test_decode_raises(self):
         self.assertRaises(exceptions.InvalidFieldTypeException,
                           data.decode_table,
@@ -248,6 +446,50 @@ class DataTests(unittest.TestCase):
         value = decimal.Decimal('99999999999999999999.99')
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], value)
+
+    def test_encode_decimal_huge_exponent_is_rejected_without_expanding_it(
+            self):
+        for sign, digits in ((0, (1,)), (1, (9, 9))):
+            with self.subTest(sign=sign, digits=digits):
+                value = _UnexpandableDecimal(digits, _UNEXPANDABLE_EXPONENT,
+                                             sign)
+                self.assertRaises(exceptions.UnencodableDecimalError,
+                                  data.encode_value, [], value)
+
+    def test_encode_decimal_long_mantissa_is_rejected_before_it_is_built(self):
+        value = _UnexpandableDecimal(_UnbuildableDigits((1,) * 11), -5)
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], value)
+
+    def test_encode_decimal_zero_with_huge_exponent_encodes_zero(self):
+        pieces = []
+        value = _UnexpandableDecimal((0,), _UNEXPANDABLE_EXPONENT)
+        self.assertEqual(data.encode_value(pieces, value), 6)
+        self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x00')
+
+    def test_encode_decimal_at_the_signed_32_bit_bounds(self):
+        for value, decimals, raw in (('-2147483648', 0, -2**31), ('2147483647',
+                                                                  0, 2**31 - 1),
+                                     ('-2147483.648', 3, -2**31)):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, decimal.Decimal(value))
+                self.assertEqual(b''.join(pieces),
+                                 struct.pack('>cBi', b'D', decimals, raw))
+        for value in ('2147483648', '-2147483649'):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableDecimalError,
+                                  data.encode_value, [], decimal.Decimal(value))
+
+    def test_encode_decimal_largest_positive_exponent(self):
+        pieces = []
+        data.encode_value(pieces, decimal.Decimal('2E+9'))
+        self.assertEqual(b''.join(pieces),
+                         struct.pack('>cBi', b'D', 0, 2 * 10**9))
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], decimal.Decimal('3E+9'))
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], decimal.Decimal('1E+10'))
 
     def test_encode_decimal_nan(self):
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
@@ -332,6 +574,7 @@ class DataTests(unittest.TestCase):
         encoded = b'\x00\x00\x00\x05\x01kU' + struct.pack('>h', -1000)
         result, _ = data.decode_table(encoded, 0)
         self.assertEqual(result, {'k': -1000})
+        self.assertIs(type(result['k']), int)
 
     def test_decode_value_short_uint(self):
         # b'u' = unsigned short
@@ -357,12 +600,14 @@ class DataTests(unittest.TestCase):
         encoded = b'\x00\x00\x00\x07\x01kf' + struct.pack('>f', 1.5)
         result, _ = data.decode_table(encoded, 0)
         self.assertAlmostEqual(result['k'], 1.5, places=5)
+        self.assertIs(type(result['k']), float)
 
     def test_decode_value_double(self):
         # b'd' = 64-bit double
         encoded = b'\x00\x00\x00\x0b\x01kd' + struct.pack('>d', 3.14)
         result, _ = data.decode_table(encoded, 0)
         self.assertAlmostEqual(result['k'], 3.14, places=10)
+        self.assertIs(type(result['k']), float)
 
     def test_encode_value_double(self):
         # A Python float is a C double, so it encodes as b'd'
@@ -399,6 +644,46 @@ class DataTests(unittest.TestCase):
         data.encode_table(pieces, decoded)
         redecoded, _ = data.decode_table(b''.join(pieces), 0)
         self.assertEqual(redecoded, decoded)
+
+    def test_float_marker_roundtrip(self):
+        maximum = float.fromhex('0x1.fffffep+127')
+        for value in (1.5, -0.0, -maximum, maximum):
+            with self.subTest(value=value):
+                pieces = []
+                length = data.encode_value(pieces, data.Float(value))
+                encoded = b'f' + struct.pack('>f', value)
+                self.assertEqual(b''.join(pieces), encoded)
+                self.assertEqual(length, len(encoded))
+                decoded, offset = data.decode_value(encoded, 0)
+                self.assertIs(type(decoded), float)
+                self.assertEqual(decoded, value)
+                self.assertEqual(struct.pack('>f', decoded), encoded[1:])
+                self.assertEqual(offset, length)
+
+    def test_float_marker_just_above_the_single_maximum_encodes_as_it(self):
+        maximum = b'f' + struct.pack('>f', float.fromhex('0x1.fffffep+127'))
+        # 3.4028235e38 is how Java and .NET print the maximum single.
+        for value in (3.4028235e38, float.fromhex('0x1.fffffefffffffp+127')):
+            with self.subTest(value=value):
+                pieces = []
+                data.encode_value(pieces, data.Float(value))
+                self.assertEqual(b''.join(pieces), maximum)
+
+    def test_encode_non_finite_float_marker_raises(self):
+        for value in (float('inf'), float('-inf'), float('nan')):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableFloatError,
+                                  data.encode_value, [], data.Float(value))
+
+    def test_encode_out_of_range_float_marker_raises(self):
+        halfway = float.fromhex('0x1.ffffffp+127')
+        for value in (halfway, -halfway, 1e300, -1e300):
+            with self.subTest(value=value):
+                self.assertRaises(exceptions.UnencodableFloatError,
+                                  data.encode_value, [], data.Float(value))
+
+    def test_float_marker_arithmetic_returns_float(self):
+        self.assertIs(type(data.Float(1.5) + 1), float)
 
     def test_decode_value_long_string_invalid_utf8(self):
         # b'S' with non-UTF-8 content stays as bytes
@@ -449,6 +734,17 @@ class DataTests(unittest.TestCase):
                         containers=containers), self.assertRaisesRegex(
                             exceptions.InvalidFrameError, 'more than 32 deep'):
                     data.decode_table(_nested_table(containers, kinds), 0)
+
+    def test_decode_table_rejects_an_empty_container_past_the_limit(self):
+        for empty in (b'A\x00\x00\x00\x00', b'F\x00\x00\x00\x00'):
+            value = empty
+            for _ in range(32):
+                body = b'\x01k' + value
+                value = b'F' + struct.pack('>I', len(body)) + body
+            body = b'\x01k' + value
+            with self.subTest(empty=empty[:1]), self.assertRaisesRegex(
+                    exceptions.InvalidFrameError, 'more than 32 deep'):
+                data.decode_table(struct.pack('>I', len(body)) + body, 0)
 
     def test_decode_value_counts_a_top_level_container(self):
         for containers, decodes in ((32, True), (33, False)):
@@ -512,3 +808,47 @@ class DataTests(unittest.TestCase):
                                      'more than 32 deep')
                     self.assertIsInstance(decoded.decode_error,
                                           exceptions.InvalidFrameError)
+
+    def test_encode_table_encodes_nesting_at_the_limit(self):
+        for kinds in ('F', 'A', 'FA', 'AF'):
+            with self.subTest(kinds=kinds):
+                table = _nested_python_table(33, kinds)
+                pieces = []
+                data.encode_table(pieces, table)
+                decoded, _ = data.decode_table(b''.join(pieces), 0)
+                self.assertEqual(decoded, table)
+
+    def test_encode_table_rejects_nesting_past_the_limit(self):
+        for kinds in ('F', 'A', 'FA', 'AF'):
+            for containers in (34, 2000):
+                with self.subTest(
+                        kinds=kinds,
+                        containers=containers), self.assertRaisesRegex(
+                            ValueError, 'more than 32 deep'):
+                    data.encode_table([],
+                                      _nested_python_table(containers, kinds))
+
+    def test_encode_value_counts_a_top_level_container(self):
+        for containers, encodes in ((32, True), (33, False)):
+            value = [_nested_python_table(containers)]
+            with self.subTest(containers=containers + 1):
+                if encodes:
+                    pieces = []
+                    data.encode_value(pieces, value)
+                    decoded, _ = data.decode_value(b''.join(pieces), 0)
+                    self.assertEqual(decoded, value)
+                else:
+                    with self.assertRaisesRegex(ValueError,
+                                                'more than 32 deep'):
+                        data.encode_value([], value)
+
+    def test_encode_rejects_cyclic_containers(self):
+        cyclic_dict = {}
+        cyclic_dict['self'] = cyclic_dict
+        cyclic_list = []
+        cyclic_list.append(cyclic_list)
+        for value in ({'a': cyclic_dict}, {'a': cyclic_list}):
+            name = type(value['a']).__name__
+            with self.subTest(value=name), self.assertRaisesRegex(
+                    ValueError, 'more than 32 deep'):
+                data.encode_table([], value)
