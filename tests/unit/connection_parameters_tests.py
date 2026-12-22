@@ -250,6 +250,8 @@ class ParametersTests(ParametersTestsBase):
             params.client_properties = {'k': {'k': nested}}
         with self.assertRaises(pika.exceptions.UnsupportedAMQPFieldException):
             params.client_properties = {'k': {1, 2}}
+        with self.assertRaises(pika.exceptions.UnencodableStringError):
+            params.client_properties = {'k': '\ud800'}
         self.assertEqual(params.client_properties, {'k': nested})
 
     def test_channel_max(self):
