@@ -2736,7 +2736,9 @@ class Connection:
                 LOGGER.debug('connection.close() raised from IOLoop thread',
                              exc_info=True)
             return
-        interrupted = _interrupts_pika(sys._getframe(1))
+        # Python runs signal handlers only on the main thread.
+        interrupted = (threading.current_thread() is threading.main_thread() and
+                       _interrupts_pika(sys._getframe(1)))
         if interrupted:
             if self._closed_reason is not None:
                 return

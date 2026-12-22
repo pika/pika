@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import os
 import signal
 import socket
 import sys
@@ -5712,6 +5713,68 @@ class CloseFromASignalHandlerTests(_ConnectionHarness, unittest.TestCase):
             with self.assertRaises(_StopClose), conn:
                 pass
         self.assertEqual(seen, [False, False])
+
+    def test_close_from_another_connections_worker_is_not_walked(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        pool = _BoundedWorkPool(maxsize=10,
+                                put_timeout=5,
+                                thread_name='other-worker',
+                                owner=MagicMock())
+        self.addCleanup(pool.shutdown, wait=True, timeout=5)
+        done = threading.Event()
+
+        def close_from_worker():
+            with contextlib.suppress(_StopClose):
+                conn.close()
+            done.set()
+
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika'
+                  ) as walk, patch.object(conn,
+                                          '_is_pool_worker_thread',
+                                          side_effect=_StopClose):
+            pool.submit(close_from_worker)
+            self.assertTrue(done.wait(timeout=5))
+        walk.assert_not_called()
+
+    @unittest.skipUnless(
+        hasattr(signal, 'SIGALRM') and
+        threading.current_thread() is threading.main_thread(),
+        'needs SIGALRM delivered to the main thread')
+    def test_close_from_a_handler_inside_channel_waiters_lock(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        elapsed, scheduled = [], []
+
+        def handler(_signum, _frame):
+            calls_before = mock_ioloop.add_callback_threadsafe.call_count
+            started = time.monotonic()
+            conn.close(timeout=2)
+            elapsed.append(time.monotonic() - started)
+            scheduled.append(mock_ioloop.add_callback_threadsafe.call_count -
+                             calls_before)
+
+        class _SignallingList(list):
+
+            def append(self, item):
+                super().append(item)
+                # The handler runs as soon as this returns, inside the lock in `channel()`.
+                os.kill(os.getpid(), signal.SIGALRM)
+
+        def release_if_deadlocked():
+            # Turns the deadlock this test guards against into a failure, not a hang.
+            if not handled.wait(timeout=5):
+                conn._channel_waiters_lock.release()
+
+        previous = signal.signal(signal.SIGALRM, handler)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        handled = threading.Event()
+        threading.Thread(target=release_if_deadlocked, daemon=True).start()
+        conn._blocking_waiters = _SignallingList()
+        with contextlib.suppress(Exception):
+            conn.channel(timeout=0.1)
+        handled.set()
+        self.assertEqual(len(elapsed), 1)
+        self.assertLess(elapsed[0], 1)
+        self.assertEqual(scheduled, [1])
 
     @unittest.skipUnless(
         hasattr(signal, 'setitimer') and
