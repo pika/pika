@@ -67,7 +67,7 @@ If the budget runs out before the backlog is done, the close proceeds and a warn
 
 Two cases skip this and behave as they did before 1.5.0, running queued callbacks after the teardown instead: `close()` called from the connection's own IOLoop thread, and `close()` called from inside a delivery or event callback, where waiting for the queue would mean waiting for the calling callback to return. Neither can be fixed on the close path, since the guarantee needs a queue to drain and the caller is sitting in it, so a callback that wants to shut the connection down should set a flag the thread that owns the connection watches and close from there. #1770 covers whether pika should refuse the call instead.
 
-Until #1867 is fixed, do not call `close()`, `basic_publish` or any other `pika.Connection` or channel method from a signal handler. Python runs the handler on the main thread, in the middle of whatever that thread was doing, which may include holding a lock the call needs, and the call can then hang. Have the handler set a flag, or let `KeyboardInterrupt` propagate, and close from the thread that owns the connection.
+`Connection.close()` is the one method a signal handler may call. Python runs the handler on the main thread, in the middle of whatever that thread was doing, and if that was a `pika.Connection` or channel call, the thread may hold a lock the IOLoop needs. `close()` detects that case and starts the close without waiting for it, as it does from a delivery callback, so the queued callbacks run after the teardown. Other methods called from a handler can hang. To close and wait, have the handler set a flag, or let `KeyboardInterrupt` propagate, and close from the thread that owns the connection.
 
 ## Work queue bounds and back-pressure
 

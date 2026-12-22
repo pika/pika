@@ -20,6 +20,7 @@ import enum
 import itertools
 import logging
 import queue
+import sys
 import threading
 import time
 import weakref
@@ -27,7 +28,7 @@ from threading import Event
 from typing import TYPE_CHECKING, Any, Callable, Iterator, TypeVar
 
 if TYPE_CHECKING:
-    from types import TracebackType
+    from types import FrameType, TracebackType
 
     from typing_extensions import Literal, Self
 
@@ -450,6 +451,27 @@ class _PublishGate:
         """Return the number and total size of publishes accepted but not yet handed over."""
         return (self._admitted_count + self._ioloop_count - self._handed_count,
                 self._pending_bytes())
+
+
+_PIKA_ADAPTER_MODULES = frozenset(
+    ('pika.adapters.thread_safe_connection', 'pika.adapters.select_connection'))
+
+
+def _interrupts_pika(frame: FrameType | None) -> bool:
+    """
+    True if *frame*, a caller of `Connection.close`, or a frame below it runs inside this adapter.
+
+    A signal handler's frame sits on top of the frame it interrupted, so a close from a handler that
+    interrupted the adapter finds it here, and that thread may hold any lock the adapter takes
+    (#1867). `Connection.abort` and ``__exit__`` are skipped because they call `close` themselves.
+    """
+    entry_points = (Connection.abort.__code__, Connection.__exit__.__code__)
+    while frame is not None:
+        if (frame.f_code not in entry_points and
+                frame.f_globals.get('__name__') in _PIKA_ADAPTER_MODULES):
+            return True
+        frame = frame.f_back
+    return False
 
 
 def _on_an_ioloop_thread() -> bool:
@@ -2714,11 +2736,19 @@ class Connection:
                 LOGGER.debug('connection.close() raised from IOLoop thread',
                              exc_info=True)
             return
-        with self._channel_waiters_lock:
+        # Python runs signal handlers only on the main thread.
+        interrupted = (threading.current_thread() is threading.main_thread() and
+                       _interrupts_pika(sys._getframe(1)))
+        if interrupted:
             if self._closed_reason is not None:
                 return
+        else:
+            with self._channel_waiters_lock:
+                if self._closed_reason is not None:
+                    return
 
-        is_pool_worker = self._is_pool_worker_thread()
+        # A close that interrupted pika on this thread cannot wait for what that thread holds.
+        is_pool_worker = interrupted or self._is_pool_worker_thread()
         close_deadline = (None if timeout is None else time.monotonic() +
                           timeout)
         # Separate from close_deadline: this one arms the IOLoop timer that is
