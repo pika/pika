@@ -2146,7 +2146,8 @@ class Channel:
         Equivalent to [`close`][pika.adapters.thread_safe_connection.Channel.close] but never raises.  Useful in error-recovery paths where the
         channel may already be in a bad state and the caller only wants a best-effort shutdown.
 
-        A reason that cannot be encoded is replaced by the default one, so the channel still closes.
+        A reply code or text that cannot be encoded is replaced by the default, so the channel still
+        closes.
 
         Safe to call from any thread.
 
@@ -2160,7 +2161,11 @@ class Channel:
         except Exception:
             LOGGER.debug('channel abort() replaced a reason it cannot send',
                          exc_info=True)
-            reply_code, reply_text = 0, 'Normal shutdown'
+            reply_text = 'Normal shutdown'
+            try:
+                spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
+            except Exception:
+                reply_code = 0
         try:
             self.close(reply_code=reply_code,
                        reply_text=reply_text,

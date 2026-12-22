@@ -1,4 +1,4 @@
-"""A close whose reason cannot be encoded leaves the connection, or a `pika.Connection` channel, as it was."""
+"""A close reason that cannot be encoded."""
 
 import threading
 import unittest
@@ -48,9 +48,9 @@ class CloseReasonTests(unittest.TestCase):
                              is_closed=False,
                              is_closing=False)
         ch = thread_safe_connection.Channel(raw, mock.MagicMock())
-        with mock.patch.object(ch, '_quiesce') as quiesce:
-            with self.assertRaises(exceptions.ShortStringTooLong):
-                ch.close(reply_text=TOO_LONG)
+        with mock.patch.object(ch, '_quiesce') as quiesce, self.assertRaises(
+                exceptions.ShortStringTooLong):
+            ch.close(reply_text=TOO_LONG)
         quiesce.assert_not_called()
         raw.close.assert_not_called()
 
@@ -83,7 +83,7 @@ class CloseReasonTests(unittest.TestCase):
                                              is_closing=False)
         with mock.patch.object(ch, 'close') as close:
             ch.abort(reply_code=320, reply_text=TOO_LONG)
-        close.assert_called_once_with(reply_code=0,
+        close.assert_called_once_with(reply_code=320,
                                       reply_text='Normal shutdown',
                                       timeout=10)
 
