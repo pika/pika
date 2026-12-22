@@ -3196,7 +3196,16 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         wrapper._schedule_unchecked.side_effect = lambda cb: cb()
         shutdown = patch.object(ch, '_shutdown_pool').start()
         self.addCleanup(patch.stopall)
-        closer = threading.Thread(target=ch.close, kwargs={'timeout': 5})
+        outcome = []
+
+        def close():
+            try:
+                ch.close(timeout=5)
+                outcome.append(None)
+            except Exception as exc:
+                outcome.append(exc)
+
+        closer = threading.Thread(target=close)
         closer.start()
         self.addCleanup(closer.join, 5)
         # The first closer's CloseOk has not arrived, so the pool must stay up.
@@ -3210,6 +3219,7 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
                                200, 'Normal shutdown'))
         closer.join(5)
         self.assertFalse(closer.is_alive())
+        self.assertEqual(outcome, [None])
         shutdown.assert_called_once()
 
     def test_close_method_raise_propagates(self):

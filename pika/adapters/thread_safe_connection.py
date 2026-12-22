@@ -2085,7 +2085,7 @@ class Channel:
             try:
                 self._channel.add_on_close_callback(_on_channel_close)
                 # Already closing: wait for that CloseOk, since shutting the pool down before it
-                # drops the confirms and deliveries still arriving (#1957).
+                # drops the confirms and returns still arriving (#1957).
                 if not self._channel.is_closing:
                     self._channel.close(reply_code=reply_code,
                                         reply_text=reply_text)
