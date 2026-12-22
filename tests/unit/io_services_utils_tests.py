@@ -57,6 +57,61 @@ class PlaintextTransportReadableTests(unittest.TestCase):
         self.protocol.connection_lost.assert_called_once_with(error)
 
 
+class SSLTransportReadableTests(unittest.TestCase):
+
+    def make_transport(self):
+        self.sock = mock.Mock(spec=ssl.SSLSocket)
+        self.protocol = mock.Mock()
+        self.protocol.eof_received.return_value = False
+        self.nbio = mock.Mock()
+        transport = io_services_utils._AsyncSSLTransport(
+            self.sock, self.protocol, self.nbio)
+        # Run deferred callbacks at once, so connection_lost is observable.
+        self.nbio.add_callback_threadsafe.side_effect = (
+            lambda callback: callback())
+        self.nbio.reset_mock()
+        self.nbio.add_callback_threadsafe.side_effect = (
+            lambda callback: callback())
+        return transport
+
+    def test_want_error_from_data_received_aborts_the_connection(self):
+        # A want-read/write leaked by a callback is not the transport's own
+        # would-block, so it must not keep the connection open or move
+        # reading to the writable event (#1829).
+        for want, error_type in (
+            (ssl.SSL_ERROR_WANT_READ, ssl.SSLWantReadError),
+            (ssl.SSL_ERROR_WANT_WRITE, ssl.SSLWantWriteError),
+        ):
+            with self.subTest(want=want):
+                transport = self.make_transport()
+                error = error_type(want, 'raised by a callback')
+                self.sock.recv.return_value = b'frame'
+                self.protocol.data_received.side_effect = error
+                transport._on_socket_readable()
+                self.protocol.connection_lost.assert_called_once_with(error)
+                self.assertEqual(transport._ssl_readable_action,
+                                 transport._consume)
+                self.assertIsNone(transport._ssl_writable_action)
+
+    def test_want_error_from_recv_keeps_the_connection_open(self):
+        for want in (ssl.SSL_ERROR_WANT_READ, ssl.SSL_ERROR_WANT_WRITE):
+            with self.subTest(want=want):
+                transport = self.make_transport()
+                self.sock.recv.side_effect = ssl.SSLError(want, 'retry')
+                transport._on_socket_readable()
+                self.protocol.data_received.assert_not_called()
+                self.protocol.connection_lost.assert_not_called()
+                if want == ssl.SSL_ERROR_WANT_WRITE:
+                    # Re-negotiation: consume again once writable.
+                    self.assertIsNone(transport._ssl_readable_action)
+                    self.assertEqual(transport._ssl_writable_action,
+                                     transport._consume)
+                else:
+                    self.assertEqual(transport._ssl_readable_action,
+                                     transport._consume)
+                    self.assertIsNone(transport._ssl_writable_action)
+
+
 class StreamSocket:
     """
     Stand-in for a socket whose receive buffer always holds `stream`.

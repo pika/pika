@@ -783,7 +783,21 @@ class _AsyncTransportBase(AbstractStreamTransport):
             if self._protocol is not None:
                 self._protocol.pause_writing()
 
-    def _consume(self) -> None:
+    def _recv_would_block(self, error: OSError) -> bool | None:
+        """
+        Classify an error raised by `recv()` itself.
+
+        Called only at the `recv()` call site, so a would-block error leaked by the protocol's
+        `data_received()` callback is never classified here (#1819, #1829).
+
+        :returns: True if consuming should resume on writability, False if it should resume on
+            readability, or None if the error is not would-block.
+        """
+        if error.errno in pika._utils.TRY_IO_AGAIN_SOCK_ERROR_CODES:
+            return False
+        return None
+
+    def _consume(self) -> bool | None:
         """
         Utility method for use by subclasses to ingest data from socket and dispatch it to
         protocol's `data_received()` method until `sock.recv()` would block, per-event data
@@ -792,8 +806,8 @@ class _AsyncTransportBase(AbstractStreamTransport):
         Consumes up to `self._MAX_CONSUME_BYTES` to prevent event starvation or until state becomes
         inactive (e.g., `protocol.data_received()` callback aborts the transport)
 
-        :raises: Whatever the corresponding `sock.recv()` raises, except the "try again" errors,
-            which return
+        :returns:`_recv_would_block()`'s verdict when `recv()` would block, else None
+        :raises: Whatever the corresponding `sock.recv()` raises, except would-block errors
         :raises: Whatever the `protocol.data_received()` callback raises
         :raises _AsyncTransportBase.RxEndOfFile: upon shutdown of input stream
         """
@@ -813,9 +827,10 @@ class _AsyncTransportBase(AbstractStreamTransport):
             except OSError as error:
                 # Checked here, not by callers, so a "try again" error raised by
                 # data_received() is not mistaken for one from recv() (#1819).
-                if error.errno in pika._utils.TRY_IO_AGAIN_SOCK_ERROR_CODES:
+                want_write = self._recv_would_block(error)
+                if want_write is not None:
                     _LOGGER.debug('Recv would block on %s', self._sock)
-                    return
+                    return want_write
                 raise
             bytes_consumed += len(data)
 
@@ -826,6 +841,8 @@ class _AsyncTransportBase(AbstractStreamTransport):
 
             # The caller that aborts the transport logs a failure here.
             self._protocol.data_received(data)
+
+        return None
 
     def _produce(self) -> None:
         """
@@ -1258,6 +1275,18 @@ class _AsyncSSLTransport(_AsyncTransportBase):
                 self._sock)
 
     @override
+    def _recv_would_block(self, error: OSError) -> bool | None:
+        if isinstance(error, ssl.SSLError) and error.errno in (
+                ssl.SSL_ERROR_WANT_READ, ssl.SSL_ERROR_WANT_WRITE):
+            # WANT_WRITE looks like SSL re-negotiation.
+            _LOGGER.debug(
+                'SSL ingester wants %s: %s',
+                'write' if error.errno == ssl.SSL_ERROR_WANT_WRITE else 'read',
+                self._sock)
+            return error.errno == ssl.SSL_ERROR_WANT_WRITE
+        return super()._recv_would_block(error)
+
+    @override
     def _consume(self) -> None:
         """
         [override] Ingest data from socket and dispatch it to protocol until exception occurs
@@ -1271,20 +1300,14 @@ class _AsyncSSLTransport(_AsyncTransportBase):
         assert self._nbio is not None
         assert self._sock is not None
 
-        next_consume_on_readable = True
+        # A want-read/write from `recv()` is classified by
+        # `_recv_would_block()` at the call site. An `ssl.SSLError` reaching
+        # here came from the protocol's `data_received()` callback, so it
+        # propagates to the readable or writable handler, which logs and
+        # aborts (#1829).
+        want_write = super()._consume()
 
-        try:
-            super()._consume()
-        except ssl.SSLError as error:
-            if error.errno == ssl.SSL_ERROR_WANT_READ:
-                _LOGGER.debug('SSL ingester wants read: %s', self._sock)
-            elif error.errno == ssl.SSL_ERROR_WANT_WRITE:
-                # Looks like SSL re-negotiation
-                _LOGGER.debug('SSL ingester wants write: %s', self._sock)
-                next_consume_on_readable = False
-            else:
-                raise  # the readable or writable handler logs and aborts
-        else:
+        if want_write is None:
             if self._state != self._STATE_ACTIVE:
                 # Most likely our protocol's `data_received()` aborted the
                 # transport
@@ -1299,6 +1322,8 @@ class _AsyncSSLTransport(_AsyncTransportBase):
 
             # In case buffered input SSL data records still remain
             self._nbio.add_callback_threadsafe(self._on_socket_readable)
+
+        next_consume_on_readable = not want_write
 
         # Update consumer registration
         if next_consume_on_readable:
