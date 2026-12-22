@@ -1564,21 +1564,21 @@ class ChannelTests(unittest.TestCase):
                           'foo',
                           callback='callback')
 
-    @mock.patch('pika.spec.Queue.Delete')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_queue_delete_rpc_request(self, rpc, _unused):
+    def test_queue_delete_rpc_request(self, rpc):
         self.obj._set_state(self.obj.OPEN)
         mock_callback = mock.Mock()
-        self.obj.queue_delete('foo', callback=mock_callback)
-        rpc.assert_called_once_with(spec.Queue.Delete(0, 'foo'), mock_callback,
-                                    [spec.Queue.DeleteOk])
+        self.obj.queue_delete('foo', callback=mock_callback, if_unused=True)
+        rpc.assert_called_once_with(
+            spec.Queue.Delete(0, 'foo', True, False, False), mock_callback,
+            [spec.Queue.DeleteOk])
 
-    @mock.patch('pika.spec.Queue.Delete')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_queue_delete_rpc_request_nowait(self, rpc, _unused):
+    def test_queue_delete_rpc_request_nowait(self, rpc):
         self.obj._set_state(self.obj.OPEN)
-        self.obj.queue_delete('foo', callback=None)
-        rpc.assert_called_once_with(spec.Queue.Delete(0, 'foo'), None, [])
+        self.obj.queue_delete('foo', callback=None, if_empty=True)
+        rpc.assert_called_once_with(
+            spec.Queue.Delete(0, 'foo', False, True, True), None, [])
 
     def test_queue_purge_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError,
