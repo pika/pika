@@ -2096,6 +2096,8 @@ class BlockingChannel:
             NEW in pika 0.10.0
         :raises ChannelClosed: when this channel is closed by broker.
         """
+        inactivity_timeout = validators.wait_timeout('inactivity_timeout',
+                                                     inactivity_timeout)
         self._impl._raise_if_not_open()
 
         params = (queue, auto_ack, exclusive)

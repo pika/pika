@@ -91,6 +91,15 @@ def _remaining(deadline: float | None) -> float | None:
     return max(0.0, deadline - time.monotonic())
 
 
+def _close_budget(timeout: float | None) -> float | None:
+    """Return *timeout* as `validators.wait_timeout` does, but read NaN as no budget."""
+    # Never refuse: `abort` swallows what `close` raises, which would leave the connection open.
+    try:
+        return validators.wait_timeout('timeout', timeout)
+    except ValueError:
+        return 0.0
+
+
 def _validate_shutdown_drain_timeout(drain_timeout: float) -> float:
     """
     Validate a public shutdown drain timeout.
@@ -1113,6 +1122,7 @@ class Channel:
         :raises TimeoutError: if *timeout* expires.
         :raises Exception: if the connection or channel closes first.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         ready, error = self._register_waiter()
         result: list[_R] = []
 
@@ -1382,6 +1392,7 @@ class Channel:
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         ready, error = self._register_waiter()
         result = [None, None, None]
 
@@ -1592,6 +1603,7 @@ class Channel:
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         validators.require_callback(ack_nack_callback, 'ack_nack_callback')
 
         with self._confirm_lock:
@@ -2065,6 +2077,7 @@ class Channel:
         :raises Exception: if the connection is closed or the channel is closed by the broker rather
             than by this client.
         """
+        timeout = _close_budget(timeout)
         deadline = None if timeout is None else time.monotonic() + timeout
         # Registered before the quiesce below, so a connection that is already
         # gone raises here rather than after a pointless cancel-and-drain, and
@@ -2285,6 +2298,7 @@ class Connection:
             work_queue_put_timeout: float = DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
             shutdown_drain_timeout: float = DEFAULT_SHUTDOWN_DRAIN_TIMEOUT
     ) -> None:
+        timeout = validators.wait_timeout('timeout', timeout)
         self._user_on_open_error_callback = on_open_error_callback
         self._user_on_close_callback = on_close_callback
         self._work_queue_maxsize = work_queue_maxsize
@@ -2593,6 +2607,7 @@ class Connection:
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         :raises TimeoutError: if *timeout* expires before the channel opens.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         ready = threading.Event()
         result: list[pika.channel.Channel] = []
         error: list[BaseException | None] = [None]
@@ -2704,6 +2719,7 @@ class Connection:
             is enforced asynchronously without blocking the worker, and the queued callbacks are not
             run first, since a worker cannot wait for its own queue.
         """
+        timeout = _close_budget(timeout)
         if threading.current_thread() is self._ioloop_thread:
             # The IOLoop cannot wait for the publishers it would have to drain.
             self._publish_gate.start_closing()
