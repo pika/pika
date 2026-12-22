@@ -1845,7 +1845,7 @@ class Channel:
     def queue_unbind(
         self,
         queue,
-        exchange=None,
+        exchange: str | bytes,
         routing_key=None,
         arguments=None,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
@@ -1971,8 +1971,8 @@ class Channel:
 
     def exchange_unbind(
         self,
-        destination,
-        source,
+        destination: str | bytes,
+        source: str | bytes,
         routing_key: str = '',
         arguments=None,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
@@ -2006,7 +2006,7 @@ class Channel:
 
     def exchange_delete(
         self,
-        exchange=None,
+        exchange: str | bytes,
         if_unused: bool = False,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
     ) -> frame.Method[spec.Exchange.DeleteOk]:
