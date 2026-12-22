@@ -70,6 +70,7 @@ class ConnectionTests(unittest.TestCase):
         self.channel.is_open = True
         self.channel.is_closing = False
         self.channel.is_closed = False
+        self.channel._close_ok_sent = False
         self.connection._channels[self.channel.channel_number] = self.channel
 
     def tearDown(self):
