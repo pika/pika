@@ -249,14 +249,18 @@ class TwistedChannel:
             return
         self._basic_get_deferred.callback(None)
 
-    def _wrap_channel_method(self,
-                             name: str) -> Callable[..., defer.Deferred[Any]]:
+    def _wrap_channel_method(
+        self,
+        name: str,
+        on_late_reply: Callable[..., None] | None = None
+    ) -> Callable[..., defer.Deferred[Any]]:
         """
         Wrap Pika's Channel method to make it return a Deferred that fires when the method completes
         and errbacks if the channel gets closed. If the original method's callback would receive
         more than one argument, the Deferred fires with a tuple of argument values.
 
         :param name: Attribute name to look up on the underlying channel
+        :param on_late_reply: Called with the reply instead, if the Deferred was cancelled first.
         """
         method = getattr(self._channel, name)
 
@@ -275,6 +279,9 @@ class TwistedChannel:
 
                 In case the original callback fires with more than one, convert to a tuple.
                 """
+                if d.called and on_late_reply is not None:
+                    on_late_reply(*args)
+                    return
                 if len(args) > 1:
                     d.callback(tuple(args))
                 else:
@@ -555,8 +562,14 @@ class TwistedChannel:
             self._basic_get_deferred = None
             return result
 
-        d = self._wrap_channel_method('basic_get')(queue=queue,
-                                                   auto_ack=auto_ack)
+        def requeue_late_message(_channel, method, _properties, _body) -> None:
+            # The get was cancelled, so nobody will acknowledge this message.
+            if not auto_ack and self._channel.is_open:
+                self._channel.basic_reject(method.delivery_tag, requeue=True)
+
+        d = self._wrap_channel_method('basic_get',
+                                      requeue_late_message)(queue=queue,
+                                                            auto_ack=auto_ack)
         # Set before the callbacks, which run at once if the call failed synchronously.
         self._basic_get_deferred = d
         d.addCallback(create_namedtuple)
