@@ -2092,10 +2092,12 @@ class BlockingChannel:
         :yields: tuple(spec.Basic.Deliver, spec.BasicProperties, bytes)
 
         :raises ValueError: if consumer-creation parameters don't match those
-            of the existing queue consumer generator, if any.
+            of the existing queue consumer generator, if any, or if
+            *inactivity_timeout* is NaN.
             NEW in pika 0.10.0
         :raises ChannelClosed: when this channel is closed by broker.
         """
+        validators.not_nan('inactivity_timeout', inactivity_timeout)
         self._impl._raise_if_not_open()
 
         params = (queue, auto_ack, exclusive)

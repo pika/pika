@@ -10,7 +10,7 @@ import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
 
-from pika import ConnectionParameters, exceptions, frame, spec
+from pika import ConnectionParameters, exceptions, frame, spec, validators
 from pika.adapters.select_connection import _PollerBase
 from pika.adapters.thread_safe_connection import (
     _CLOSE_HANDSHAKE_FLOOR,
@@ -18,6 +18,7 @@ from pika.adapters.thread_safe_connection import (
     Channel,
     Connection,
     _BoundedWorkPool,
+    _close_budget,
     _GateState,
     _pool_owner_gate,
     _PublishGate,
@@ -5670,6 +5671,118 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             conn.channel(timeout=0.5)
         self.assertIs(ctx.exception, boom)
+
+
+class InvalidTimeoutTests(_ConnectionHarness, unittest.TestCase):
+    """A NaN timeout is refused before anything reaches the IOLoop, except by a close (#1907)."""
+
+    def test_wait_timeout_reads_a_wait_past_timeout_max_as_no_limit(self):
+        for value, expected in ((None, None), (0, 0), (-1, -1), (2.5, 2.5),
+                                (threading.TIMEOUT_MAX, threading.TIMEOUT_MAX),
+                                (threading.TIMEOUT_MAX * 2,
+                                 None), (float('inf'), None)):
+            with self.subTest(value=value):
+                self.assertEqual(validators.wait_timeout('timeout', value),
+                                 expected)
+        with self.assertRaisesRegex(ValueError, 'timeout must .* not NaN'):
+            validators.wait_timeout('timeout', float('nan'))
+
+    def test_close_budget_reads_nan_as_no_budget(self):
+        for value, expected in ((float('nan'), 0.0), (-1, -1),
+                                (float('inf'), None), (None, None), (5, 5)):
+            with self.subTest(value=value):
+                self.assertEqual(_close_budget(value), expected)
+
+    def test_channel_close_with_a_nan_timeout_still_closes(self):
+        ch, _raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        ch.close(timeout=float('nan'))
+        self.assertNotEqual(wrapper.method_calls, [])
+
+    _make_channel = BlockingMethodTimeoutTests._make_channel
+    _run_immediate_rpc = BlockingRPCPassthroughTests._run_immediate_rpc
+
+    def _waits(self):
+        """Record every `Event.wait` timeout while the returned patch is active."""
+        waits = []
+
+        class RecordingEvent(threading.Event):
+
+            def wait(self, timeout=None):
+                waits.append(timeout)
+                return super().wait(timeout)
+
+        return waits, patch.object(threading, 'Event', RecordingEvent)
+
+    def test_a_timeout_past_timeout_max_waits_without_a_limit(self):
+        ch, raw_ch, _wrapper, _frame = self._run_immediate_rpc('queue_declare')
+        raw_ch.basic_get.side_effect = (lambda **kw: kw['callback']
+                                        (None, MagicMock(), None, b''))
+        raw_ch.is_closed = True
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda run: run()
+        mock_conn.channel.side_effect = (
+            lambda on_open_callback: on_open_callback(MagicMock()))
+        for name, call in (
+            ('queue_declare', lambda t: ch.queue_declare('q', timeout=t)),
+            ('basic_get', lambda t: ch.basic_get('q', timeout=t)),
+            ('Connection.channel', lambda t: conn.channel(timeout=t)),
+            ('Channel.close', lambda t: ch.close(timeout=t)),
+        ):
+            with self.subTest(name):
+                waits, recording = self._waits()
+                with recording:
+                    call(float('inf'))
+                self.assertEqual(waits, [None])
+
+    def test_connection_close_and_abort_with_a_nan_timeout_still_close(self):
+        for name in ('close', 'abort'):
+            with self.subTest(name):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                getattr(conn, name)(timeout=float('nan'))
+                mock_ioloop.add_callback_threadsafe.assert_called()
+
+    def test_channel_methods_refuse_a_nan_timeout_before_sending(self):
+        calls = {
+            'queue_declare':
+                lambda ch, t: ch.queue_declare('q', timeout=t),
+            'basic_qos':
+                lambda ch, t: ch.basic_qos(prefetch_count=1, timeout=t),
+            'basic_get':
+                lambda ch, t: ch.basic_get('q', timeout=t),
+            'basic_consume':
+                lambda ch, t: ch.basic_consume('q', MagicMock(), timeout=t),
+            'confirm_delivery':
+                lambda ch, t: ch.confirm_delivery(MagicMock(), timeout=t),
+        }
+        for name, call in calls.items():
+            with self.subTest(name):
+                ch, raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(
+                    self)
+                with self.assertRaisesRegex(ValueError, 'NaN'):
+                    call(ch, float('nan'))
+                self.assertEqual(wrapper.method_calls, [])
+                self.assertEqual(raw_ch.method_calls, [])
+
+    def test_confirm_delivery_refuses_a_nan_timeout_once_confirms_are_on(self):
+        ch, _raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        ch._confirm_select_ok = MagicMock()
+        with self.assertRaisesRegex(ValueError, 'NaN'):
+            ch.confirm_delivery(MagicMock(), timeout=float('nan'))
+        self.assertEqual(wrapper.method_calls, [])
+
+    def test_connection_refuses_a_nan_timeout_before_connecting(self):
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn, self.assertRaisesRegex(
+                      ValueError, 'NaN'):
+            Connection(parameters='params', timeout=float('nan'))
+        MockSelectConn.assert_not_called()
+
+    def test_connection_channel_refuses_a_nan_timeout(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        before = list(mock_ioloop.method_calls)
+        with self.assertRaisesRegex(ValueError, 'NaN'):
+            conn.channel(timeout=float('nan'))
+        self.assertEqual(mock_ioloop.method_calls, before)
 
 
 if __name__ == '__main__':
