@@ -4301,6 +4301,42 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         self.assertFalse(mock_conn.is_closed)
         self.assertTrue(conn.is_closed)
 
+    def test_a_crash_closes_the_stream_and_runs_the_close_callback(self):
+        crash = RuntimeError('from a callback')
+        closed = []
+        starts = []
+
+        def start():
+            starts.append(None)
+            if len(starts) == 1:
+                raise crash
+            # The second run completes the close the crash handler began.
+            conn._on_connection_closed(mock_conn, crash)
+            mock_conn.is_closed = True
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn:
+            mock_conn = MagicMock(is_open=True, is_closed=False)
+            mock_conn.is_closing = False
+
+            def fake_init(parameters, on_open_callback, on_open_error_callback,
+                          on_close_callback):
+                on_open_callback(mock_conn)
+                return mock_conn
+
+            MockSelectConn.side_effect = fake_init
+            gate = threading.Event()
+            mock_conn.ioloop.start.side_effect = lambda: (gate.wait(5), start())
+            conn = Connection(
+                parameters='params',
+                on_close_callback=lambda _c, reason: closed.append(reason))
+            gate.set()
+            conn._ioloop_thread.join(timeout=5)
+
+        mock_conn._terminate_stream.assert_called_once_with(crash)
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(closed, [crash])
+
     def test_the_crash_reason_is_the_exception_the_callback_raised(self):
         exc = RuntimeError('from a callback')
         conn, _mock_conn = self._make_connection_with_crashed_ioloop(exc)
@@ -5558,6 +5594,24 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 Connection(parameters='params')
         self.assertIs(ctx.exception, crash)
+
+    def test_open_timeout_is_raised_even_if_the_ioloop_then_crashes(self):
+        stop_requested = threading.Event()
+
+        def start():
+            # The crash lands while __init__ joins the thread after its timeout.
+            stop_requested.wait(timeout=5)
+            raise RuntimeError('crashed during the join')
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn:
+            mock_conn = MagicMock(is_closed=True)
+            mock_conn.ioloop.start.side_effect = start
+            mock_conn.ioloop.add_callback_threadsafe.side_effect = (
+                lambda _cb: stop_requested.set())
+            MockSelectConn.return_value = mock_conn
+            with self.assertRaises(TimeoutError):
+                Connection(parameters='params', timeout=0.05)
 
     def test_on_connection_open_error_invokes_user_callback(self):
         """When the broker rejects the open, the user-supplied on_open_error_callback must be called
