@@ -1084,11 +1084,9 @@ class Channel:
 
         self._wrapper._schedule_unchecked(_remove)
 
-    def _blocking_rpc(self,
-                      method_name: str,
-                      send: Callable[[Callable[[_R], None]], object],
-                      timeout: float | None,
-                      on_sent: Callable[[], None] | None = None) -> _R:
+    def _blocking_rpc(self, method_name: str,
+                      send: Callable[[Callable[[_R], None]],
+                                     object], timeout: float | None) -> _R:
         """
         Execute a channel RPC and block until the broker responds.
 
@@ -1104,11 +1102,6 @@ class Channel:
         :param method_name: Human-readable name for timeout messages.
         :param send: Issues the RPC on the raw channel.
         :param timeout: Seconds to wait.
-        :param on_sent: Optional zero-argument callable run on the IOLoop thread
-            immediately after *send* writes the frame, ahead of any
-            callback already queued behind it.  For state that must be ordered
-            against the frame going out rather than against the broker's
-            response coming back.
         :returns: The broker response frame.
         :raises TimeoutError: if *timeout* expires.
         :raises Exception: if the connection or channel closes first.
@@ -1133,23 +1126,6 @@ class Channel:
             except Exception as exc:
                 error[0] = exc
                 ready.set()
-                return
-            # The frame is on the wire.  Run the post-send hook separately: if
-            # send delivered its response synchronously (result and
-            # ready already set) a raising hook must not clobber that result,
-            # since _blocking_rpc checks error ahead of result.  Surface the
-            # hook's failure only while the response is still outstanding.
-            if on_sent is not None:
-                try:
-                    on_sent()
-                except Exception as exc:
-                    if not ready.is_set():
-                        error[0] = exc
-                        ready.set()
-                    else:
-                        LOGGER.exception(
-                            'on_sent hook raised after %s completed',
-                            method_name)
 
         self._wrapper._schedule_unchecked(_invoke)
 
@@ -1606,29 +1582,19 @@ class Channel:
                     ack_nack_callback, method_frame)
 
             def _arm_seq_no() -> None:
-                # Runs on the IOLoop thread the moment Confirm.Select is
-                # written, so it is ordered ahead of every publish the IOLoop
-                # has queued behind it.  Arming from the calling thread once the
-                # RPC returns instead would miss each publish issued during the
-                # round trip: the broker numbers those from 1, leaving the
-                # counter permanently behind the broker's delivery tags.
-                #
-                # Arm only once.  A confirm_delivery that timed out may still
-                # have reached the broker, and the retry's second Confirm.Select
-                # does not reset the broker's counter, so neither may this.
+                # The broker numbers tags from the first publish after Select is written (#1956).
+                # Arm once: a timed-out call's Select may have reached the broker, and a retry's
+                # second Select does not reset its counter.
                 if self._next_publish_seq_no is None:
                     self._next_publish_seq_no = 0
 
             def send(
                 callback: Callable[[frame.Method[spec.Confirm.SelectOk]], None]
             ) -> None:
-                self._channel.confirm_delivery(
-                    ack_nack_callback=_wrapped_ack_nack, callback=callback)
+                self._channel._select_confirms(_wrapped_ack_nack, callback,
+                                               _arm_seq_no)
 
-            result = self._blocking_rpc('confirm_delivery',
-                                        send,
-                                        timeout,
-                                        on_sent=_arm_seq_no)
+            result = self._blocking_rpc('confirm_delivery', send, timeout)
             self._confirm_select_ok = result
             return result
 

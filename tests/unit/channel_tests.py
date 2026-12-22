@@ -1209,6 +1209,27 @@ class ChannelTests(unittest.TestCase):
         self.assertRaises(exceptions.MethodNotImplemented,
                           self.obj.confirm_delivery, logging.debug)
 
+    def test_select_confirms_reports_the_select_as_soon_as_it_is_written(self):
+        self.obj._set_state(self.obj.OPEN)
+        written = []
+        self.obj._send_method = mock.Mock(
+            side_effect=lambda method, *args: written.append(method.NAME))
+        self.obj._select_confirms(mock.Mock(), mock.Mock(),
+                                  lambda: written.append('on_sent'))
+        self.assertEqual(written, ['Confirm.Select', 'on_sent'])
+
+    def test_select_confirms_reports_a_queued_select_when_it_is_written(self):
+        self.obj._set_state(self.obj.OPEN)
+        written = []
+        self.obj._send_method = mock.Mock(
+            side_effect=lambda method, *args: written.append(method.NAME))
+        self.obj._blocking = spec.Queue.Declare.NAME
+        self.obj._select_confirms(mock.Mock(), mock.Mock(),
+                                  lambda: written.append('on_sent'))
+        self.assertEqual(written, [])
+        self.obj._on_synchronous_complete(mock.Mock())
+        self.assertEqual(written, ['Confirm.Select', 'on_sent'])
+
     def test_confirm_delivery_async(self):
         self.obj._set_state(self.obj.OPEN)
         user_ack_nack_callback = mock.Mock()
@@ -2199,7 +2220,7 @@ class ChannelTests(unittest.TestCase):
             spec.Basic.Cancel('tag_abc'), lambda *args: None, acceptable_replies
         ]
         self.obj._rpc(*expectation)
-        self.assertIn(expectation, self.obj._blocked)
+        self.assertIn([*expectation, None], self.obj._blocked)
 
     def test_rpc_throws_value_error_with_unacceptable_replies(self):
         self.obj._set_state(self.obj.OPEN)

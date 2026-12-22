@@ -777,10 +777,10 @@ class TestPublishDuringConfirmSelectRoundTrip(ThreadSafeTestCaseBase):
         reported = []
         select_sent = threading.Event()
 
-        raw_confirm_delivery = ch._channel.confirm_delivery
+        raw_select_confirms = ch._channel._select_confirms
 
         def _hooked(*args, **kwargs):
-            result = raw_confirm_delivery(*args, **kwargs)
+            result = raw_select_confirms(*args, **kwargs)
             # Confirm.Select is written and Confirm.SelectOk is still in
             # flight.  The hook only makes the timing deterministic; any thread
             # publishing while another is inside confirm_delivery lands in the
@@ -788,7 +788,7 @@ class TestPublishDuringConfirmSelectRoundTrip(ThreadSafeTestCaseBase):
             select_sent.set()
             return result
 
-        ch._channel.confirm_delivery = _hooked
+        ch._channel._select_confirms = _hooked
 
         def _publish(body):
             ch.basic_publish(
