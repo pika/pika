@@ -1026,6 +1026,34 @@ class Channel:
         if self._claim_pool_shutdown():
             self._consumer_work_pool.shutdown(wait=False)
 
+    def _close_after_timeout(self, method_name: str) -> None:
+        """
+        Close the channel, without waiting, after *method_name* timed out.
+
+        See [When a blocking call times out](#when-a-blocking-call-times-out).
+        """
+
+        def _close() -> None:
+            raw = self._channel
+            if raw.is_closing or raw.is_closed:
+                return
+
+            def _on_close(_channel, _reason) -> None:
+                if self._claim_pool_shutdown():
+                    self._consumer_work_pool.shutdown(wait=False)
+
+            try:
+                raw.add_on_close_callback(_on_close)
+                raw._close_now(
+                    spec.PRECONDITION_FAILED,
+                    f'Timed out waiting for an RPC reply ({method_name})')
+            except Exception:
+                LOGGER.debug('closing channel %s after a timeout failed',
+                             raw.channel_number,
+                             exc_info=True)
+
+        self._wrapper._schedule_unchecked(_close)
+
     def _register_waiter(self) -> tuple[Event, list[BaseException | None]]:
         """
         Create and register a blocking waiter.
@@ -1155,8 +1183,10 @@ class Channel:
 
         try:
             if not ready.wait(timeout=timeout):
+                self._close_after_timeout(method_name)
                 raise TimeoutError(
-                    f'{method_name} timed out after {timeout} seconds')
+                    f'{method_name} timed out after {timeout} seconds; '
+                    'the channel is closing')
         finally:
             self._unregister_waiter(ready, error)
             self._release_close_callback(_on_chan_close)
@@ -1421,8 +1451,10 @@ class Channel:
 
         try:
             if not ready.wait(timeout=timeout):
+                self._close_after_timeout('basic_get')
                 raise TimeoutError(
-                    f'basic_get timed out after {timeout} seconds')
+                    f'basic_get timed out after {timeout} seconds; '
+                    'the channel is closing')
         finally:
             self._unregister_waiter(ready, error)
             # A one-shot is only consumed if it fires, so the Basic.GetEmpty
@@ -1569,14 +1601,8 @@ class Channel:
 
         Safe to call from any thread.
 
-        A `TimeoutError` does not mean confirms are off.  The
-        Confirm.Select frame may already have reached the broker, which
-        then numbers publishes from 1, so the delivery-tag counter can
-        be armed and a subsequent publish still fire its ``on_publish``.
-        It may equally never have been written, since the send is
-        scheduled on the IOLoop thread rather than performed inline, and
-        a backed-up IOLoop can time this out before it runs.  Retry
-        either way rather than assuming confirms were left disabled.
+        A `TimeoutError` closes the channel, as it does for every blocking call; open a new channel
+        and enable confirms on that.
 
         ``examples/publisher_confirms_threaded.py`` shows the tag
         bookkeeping.
@@ -1612,12 +1638,7 @@ class Channel:
                 # RPC returns instead would miss each publish issued during the
                 # round trip: the broker numbers those from 1, leaving the
                 # counter permanently behind the broker's delivery tags.
-                #
-                # Arm only once.  A confirm_delivery that timed out may still
-                # have reached the broker, and the retry's second Confirm.Select
-                # does not reset the broker's counter, so neither may this.
-                if self._next_publish_seq_no is None:
-                    self._next_publish_seq_no = 0
+                self._next_publish_seq_no = 0
 
             def send(
                 callback: Callable[[frame.Method[spec.Confirm.SelectOk]], None]

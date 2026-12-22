@@ -2527,26 +2527,6 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         ch.confirm_delivery(MagicMock())
         self.assertEqual(locked_during_rpc, [True])
 
-    def test_confirm_delivery_retry_does_not_rearm_the_counter(self):
-        """A retry after a timeout must not reset a counter the broker never reset."""
-        ch, raw_ch, wrapper = self._make_channel()
-
-        def fake_confirm(ack_nack_callback, callback):
-            callback('Confirm.SelectOk')
-
-        raw_ch.confirm_delivery.side_effect = fake_confirm
-        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
-
-        ch.confirm_delivery(MagicMock())
-        # Publishes have advanced the counter since confirms were enabled.
-        ch._next_publish_seq_no = 7
-        # Simulate the first attempt having failed, so the cached frame is gone
-        # and the guard lets a second Confirm.Select through.
-        ch._confirm_select_ok = None
-
-        ch.confirm_delivery(MagicMock())
-        self.assertEqual(ch._next_publish_seq_no, 7)
-
     def test_next_publish_seq_no_property_none_before_confirms(self):
         """next_publish_seq_no returns None when confirms are not enabled."""
         ch, _raw_ch, _wrapper = self._make_channel()
@@ -2604,6 +2584,32 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
             ch.queue_declare(queue='q', timeout=0.05)
 
         self.assertIn('queue_declare', str(ctx.exception))
+
+    def test_a_timed_out_call_closes_the_channel(self):
+        for name, call in (('queue_declare',
+                            lambda ch: ch.queue_declare('q', timeout=0.05)),
+                           ('basic_get',
+                            lambda ch: ch.basic_get('q', timeout=0.05))):
+            with self.subTest(name):
+                ch, raw_ch, wrapper = self._make_channel()
+                raw_ch.is_closing = False
+                close_callbacks = []
+                raw_ch.add_on_close_callback.side_effect = close_callbacks.append
+                wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+                shutdown = patch.object(ch._consumer_work_pool,
+                                        'shutdown').start()
+                self.addCleanup(patch.stopall)
+                with self.assertRaisesRegex(TimeoutError,
+                                            'the channel is closing'):
+                    call(ch)
+                raw_ch._close_now.assert_called_once_with(
+                    spec.PRECONDITION_FAILED,
+                    f'Timed out waiting for an RPC reply ({name})')
+                shutdown.assert_not_called()
+                close_callbacks[-1](raw_ch,
+                                    exceptions.ChannelClosedByClient(
+                                        spec.PRECONDITION_FAILED, 'timed out'))
+                shutdown.assert_called_once_with(wait=False)
 
     def test_basic_qos_raises_timeout_error(self):
         ch, raw_ch, wrapper = self._make_channel()

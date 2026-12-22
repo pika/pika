@@ -57,6 +57,14 @@ Handle the exception inside your callback, then, because that is the only place 
 
 A flag your callback checks on entry is enough to stop *processing* the rest of a backlog, and a flag the thread that owns the connection watches is how to shut down from a callback, since `close()` from inside one is the call that does not work, for the reason given in [What a close does to queued callbacks](#what-a-close-does-to-queued-callbacks). #1754 covers giving the application a way to observe a raising callback rather than having to catch everything itself.
 
+## When a blocking call times out
+
+A blocking call that raises `TimeoutError` also closes its channel with reply code 406 (`PRECONDITION_FAILED`). The `Channel.Close` goes out at once rather than behind the call that timed out, and consumers are not cancelled first. This follows the Java client's main branch (rabbitmq/rabbitmq-java-client@6af538aeb, not in a release yet); the released Java and .NET clients only stop waiting.
+
+Without the close, the calls other threads queued behind the timed-out one would go out once its late reply arrived, and the timed-out request could take effect with nobody left to receive it: a message `basic_get` fetched, or a consumer `basic_consume` registered. With it, the calls still queued when the close goes out are never sent: each raises the close reason once the broker confirms the close, or `TimeoutError` if its own timeout expires first, and a call made after the close raises `ChannelWrongStateError`. The late reply reaches nobody, and the broker requeues every message the channel had not acknowledged, including one a timed-out `basic_get` fetched; a message fetched with `auto_ack=True` is lost. A request the broker has already carried out, such as a `queue_declare`, stays done.
+
+Until the broker confirms the close, a delivery that arrives is discarded, and an acknowledgement is dropped with a warning, so the broker redelivers those messages too. Open a new channel to carry on.
+
 ## What a close does to queued callbacks
 
 `Connection.close` and `Channel.close` cancel the channel's consumers, wait for the broker to confirm each cancellation, and then run the callbacks already queued before closing anything. A delivery that has reached the client is therefore passed to your callback, and the acknowledgement that callback issues still reaches the broker. Note that closing a channel or connection cancels its consumers, which is visible to the broker and to anything watching consumer counts.
