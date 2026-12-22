@@ -34,7 +34,7 @@ for i in range(5):
 conn.close()
 ```
 
-Each blocking method takes a `timeout` in seconds, or `None` to wait without a limit; a timeout longer than `threading.TIMEOUT_MAX`, such as infinity, also means no limit. A NaN timeout raises `ValueError` before the call sends anything, except in `close` and `abort`, which read it as no time at all, as they do a negative one.
+Each blocking method takes a `timeout` in seconds, or `None` to wait without a limit; a timeout longer than `threading.TIMEOUT_MAX`, such as infinity, also means no limit. A NaN timeout raises `ValueError` before the call sends anything, except in `close` and `abort`, which give a NaN or negative timeout only the close handshake's one-second floor.
 
 ## Consumer threading model
 
