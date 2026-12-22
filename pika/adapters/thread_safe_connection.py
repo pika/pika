@@ -1131,8 +1131,9 @@ class Channel:
                 self._channel.add_on_close_callback(_on_chan_close)
                 send(_on_ok)
             except Exception as exc:
-                error[0] = exc
-                ready.set()
+                if not ready.is_set():  # See _on_connection_closed.
+                    error[0] = exc
+                    ready.set()
                 return
             # The frame is on the wire.  Run the post-send hook separately: if
             # send delivered its response synchronously (result and
@@ -1414,8 +1415,9 @@ class Channel:
                     auto_ack=auto_ack,
                 )
             except Exception as exc:
-                error[0] = exc
-                ready.set()
+                if not ready.is_set():  # See _on_connection_closed.
+                    error[0] = exc
+                    ready.set()
 
         self._wrapper._schedule_unchecked(_get)
 
@@ -2353,19 +2355,20 @@ class Connection:
                         f'IOLoop thread ended by {type(exc).__name__}')
                     reason.__cause__ = exc
                 try:
-                    if isinstance(exc, Exception):
-                        LOGGER.exception('IOLoop thread crashed')
                     # Recording the reason closes the gate, so a publisher it releases raises
-                    # the reason (#1881).
+                    # the reason (#1881). It precedes the log so a failing handler cannot skip it.
                     with self._channel_waiters_lock:
                         if self._closed_reason is None:
                             self._record_closed_reason(reason)
+                    if isinstance(exc, Exception):
+                        LOGGER.exception('IOLoop thread crashed')
                 except Exception:
                     # Waking every waiter and re-raising `exc` matter more (#1884).
                     LOGGER.exception('Failed to record the IOLoop close reason')
                 with self._channel_waiters_lock:
                     for evt, err in self._blocking_waiters:
-                        if not evt.is_set() and err[0] is None:
+                        if not evt.is_set(
+                        ) and err[0] is None:  # See _on_connection_closed.
                             err[0] = self._closed_reason or reason
                         evt.set()
                     self._blocking_waiters.clear()
@@ -2614,8 +2617,9 @@ class Connection:
             try:
                 self._connection.channel(on_open_callback=_on_open)
             except Exception as exc:
-                error[0] = exc
-                ready.set()
+                if not ready.is_set():  # See _on_connection_closed.
+                    error[0] = exc
+                    ready.set()
 
         self._connection.ioloop.add_callback_threadsafe(_open)
 
@@ -2850,7 +2854,8 @@ class Connection:
                 Exception('connection force-closed: ' +
                           (reason or 'broker did not respond to close')))
             for event, error in self._blocking_waiters:
-                if not event.is_set() and error[0] is None:
+                if not event.is_set(
+                ) and error[0] is None:  # See _on_connection_closed.
                     error[0] = self._closed_reason
                 event.set()
             self._blocking_waiters.clear()

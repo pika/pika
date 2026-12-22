@@ -4962,12 +4962,46 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         self.assertIsInstance(reasons_at_close[0], AMQPConnectionError)
 
     def _finished_and_pending_waiters(self, conn):
+        own_error = ValueError('encode failed')
         finished = (threading.Event(), [None])
-        finished[0].set()
+        failed = (threading.Event(), [own_error])
         pending = (threading.Event(), [None])
+        for event, _error in (finished, failed):
+            event.set()
         with conn._channel_waiters_lock:
-            conn._blocking_waiters.extend([finished, pending])
-        return finished, pending
+            conn._blocking_waiters.extend([finished, failed, pending])
+        return finished, failed, own_error, pending
+
+    def test_a_call_failing_after_the_close_woke_it_raises_the_close_reason(
+            self):
+        # The close wakes the waiter in the same IOLoop turn that then runs the queued call.
+        reason = Exception('gone')
+        late = exceptions.ChannelWrongStateError('Channel is closed.')
+
+        def close_then_run(conn, run):
+            with conn._channel_waiters_lock:
+                for event, error in conn._blocking_waiters:
+                    error[0] = reason
+                    event.set()
+            run()
+
+        ch, raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        wrapper._schedule_unchecked.side_effect = (
+            lambda run: close_then_run(wrapper, run))
+        raw_ch.queue_declare.side_effect = late
+        raw_ch.basic_get.side_effect = late
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_ioloop.add_callback_threadsafe.side_effect = (
+            lambda run: close_then_run(conn, run))
+        mock_conn.channel.side_effect = exceptions.ConnectionWrongStateError(
+            'closed')
+        for name, call in (('queue_declare', lambda: ch.queue_declare('q')),
+                           ('basic_get', lambda: ch.basic_get('q')),
+                           ('channel', conn.channel)):
+            with self.subTest(name):
+                with self.assertRaises(Exception) as raised:
+                    call()
+                self.assertIs(raised.exception, reason)
 
     def test_every_close_path_leaves_a_finished_wait_its_outcome(self):
         # An RPC's reply and Connection.Close can be processed in one IOLoop turn, before the
@@ -4981,19 +5015,20 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             conn._record_forced_close('stuck')
 
         def ioloop_crash(conn, _mock_conn, mock_ioloop):
-            with contextlib.suppress(BaseException), patch.object(
-                    conn, '_drain_pools_after_ioloop'):
+            with patch.object(conn, '_drain_pools_after_ioloop'):
                 self._run_ioloop_body_again(conn, mock_ioloop,
                                             RuntimeError('crash'))
 
         for close in (connection_closed, forced_close, ioloop_crash):
             with self.subTest(close=close.__name__):
                 conn, mock_conn, mock_ioloop = self._make_connection()
-                finished, pending = self._finished_and_pending_waiters(conn)
+                finished, failed, own_error, pending = (
+                    self._finished_and_pending_waiters(conn))
                 close(conn, mock_conn, mock_ioloop)
                 self.assertIsNone(finished[1][0])
+                self.assertIs(failed[1][0], own_error)
                 self.assertTrue(pending[0].is_set())
-                self.assertIsNotNone(pending[1][0])
+                self.assertIs(pending[1][0], conn._closed_reason)
 
     def test_a_failure_recording_the_reason_still_releases_every_caller(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
