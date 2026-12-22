@@ -2045,8 +2045,8 @@ class Channel:
         reach the broker (#1763).  Cancelling the consumers is an observable effect of closing a
         channel that is still consuming.
 
-        If the channel is already closed or closing, returns immediately. Safe to call from any
-        thread.
+        If the channel is already closed, returns immediately; if another call is closing it, waits
+        for that close. Safe to call from any thread.
 
         *timeout* bounds the whole call, shared across the cancellations, the queued callbacks, the
         wait for Channel.CloseOk and the pool shutdown, so a slow or wedged delivery callback cannot
@@ -2072,7 +2072,7 @@ class Channel:
         ready, error = self._register_waiter()
 
         def _close() -> None:
-            if self._channel.is_closed or self._channel.is_closing:
+            if self._channel.is_closed:
                 ready.set()
                 return
 
@@ -2084,8 +2084,11 @@ class Channel:
 
             try:
                 self._channel.add_on_close_callback(_on_channel_close)
-                self._channel.close(reply_code=reply_code,
-                                    reply_text=reply_text)
+                # Already closing: wait for that CloseOk, since shutting the pool down before it
+                # drops the confirms and returns still arriving (#1957).
+                if not self._channel.is_closing:
+                    self._channel.close(reply_code=reply_code,
+                                        reply_text=reply_text)
             except Exception as exc:
                 error[0] = exc
                 ready.set()
