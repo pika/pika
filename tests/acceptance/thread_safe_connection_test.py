@@ -121,9 +121,9 @@ class TestBlockingCallsBetweenTwoIOLoopsDoNotDeadlock(ThreadSafeTestCaseBase):
         for side in done.values():
             self.assertTrue(side.wait(timeout=20))
         # Normally A's call raises; if B's IOLoop is slow to start waiting, B's does instead.
-        self.assertEqual(
-            sorted(type(exc).__name__ for exc in outcomes.values()),
-            ['NoneType', 'RuntimeError'])
+        refused = [exc for exc in outcomes.values() if exc is not None]
+        self.assertEqual(len(refused), 1, outcomes)
+        self.assertIsInstance(refused[0], RuntimeError)
 
 
 class TestBasicLifecycle(ThreadSafeTestCaseBase):
