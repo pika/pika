@@ -2364,11 +2364,13 @@ class Connection:
                         LOGGER.exception('IOLoop thread crashed')
                 except Exception:
                     # Waking every waiter and re-raising `exc` matter more (#1884).
-                    LOGGER.exception('Failed to record the IOLoop close reason')
+                    with contextlib.suppress(Exception):
+                        LOGGER.exception(
+                            'Failed to record the IOLoop close reason')
                 with self._channel_waiters_lock:
                     for evt, err in self._blocking_waiters:
-                        if not evt.is_set(
-                        ) and err[0] is None:  # See _on_connection_closed.
+                        # See _on_connection_closed.
+                        if not evt.is_set() and err[0] is None:
                             err[0] = self._closed_reason or reason
                         evt.set()
                     self._blocking_waiters.clear()
@@ -2854,8 +2856,8 @@ class Connection:
                 Exception('connection force-closed: ' +
                           (reason or 'broker did not respond to close')))
             for event, error in self._blocking_waiters:
-                if not event.is_set(
-                ) and error[0] is None:  # See _on_connection_closed.
+                # See _on_connection_closed.
+                if not event.is_set() and error[0] is None:
                     error[0] = self._closed_reason
                 event.set()
             self._blocking_waiters.clear()

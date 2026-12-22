@@ -5054,6 +5054,29 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         self.assertIsInstance(err[0], AMQPConnectionError)
         drain.assert_called_once_with()
 
+    def test_a_failing_log_handler_still_records_the_reason_and_wakes_callers(
+            self):
+        for failing in ('IOLoop thread crashed', None):
+            with self.subTest(failing=failing or 'every log call'):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                woken, err = threading.Event(), [None]
+                with conn._channel_waiters_lock:
+                    conn._blocking_waiters.append((woken, err))
+
+                def log(message, *args, failing=failing, **kwargs):
+                    if failing in (None, message):
+                        raise RuntimeError('handler failed')
+
+                with patch(
+                        'pika.adapters.thread_safe_connection.LOGGER.exception',
+                        side_effect=log), patch.object(
+                            conn, '_drain_pools_after_ioloop'):
+                    self._run_ioloop_body_again(conn, mock_ioloop,
+                                                RuntimeError('crash'))
+                self.assertIsNotNone(conn._closed_reason)
+                self.assertTrue(woken.is_set())
+                self.assertIs(err[0], conn._closed_reason)
+
     def test_a_failed_warning_on_a_normal_exit_still_drains_the_pools(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         with contextlib.ExitStack() as stack:
