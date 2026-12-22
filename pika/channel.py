@@ -134,6 +134,9 @@ class Channel:
         # (most likely connection failure).
         self._closing_reason = None  # type: None | Exception
 
+        # True once we answer the broker's Channel.Close, which frees the channel on its side.
+        self._close_ok_sent = False
+
         # opaque cookie value set by wrapper layer (e.g., BlockingConnection)
         # via _set_cookie
         self._cookie: object = None
@@ -1396,6 +1399,7 @@ class Channel:
 
         # AMQP 0.9.1 requires CloseOk response to Channel.Close;
         self._send_method(spec.Channel.CloseOk())
+        self._close_ok_sent = True
 
         # Save the details, possibly overriding user-provided values if
         # user-initiated close is pending (in which case they will be provided

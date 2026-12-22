@@ -1471,7 +1471,8 @@ class Connection(abc.ABC):
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
             without *channel_number*, the only free number within it belongs to a closed channel
-            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
+            whose close callbacks are running, or to one whose close crossed the broker's and still
+            awaits its CloseOk; reuse a closed one with `channel(ch.channel_number)`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
@@ -1907,8 +1908,10 @@ class Connection(abc.ABC):
         if len(self._channels) < limit:
             return
         # A closed channel no longer counts: the broker frees it before sending CloseOk, or on
-        # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
-        in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
+        # reading ours, which precedes any Channel.Open a close callback sends. A closing one counts
+        # unless we already sent CloseOk for a crossing broker close (#1904); its number stays held.
+        in_use = sum(1 for ch in self._channels.values()
+                     if not (ch.is_closed or ch._close_ok_sent))
         if in_use >= limit:
             raise exceptions.NoFreeChannels(host=self.params.host,
                                             port=self.params.port)
@@ -1918,7 +1921,8 @@ class Connection(abc.ABC):
         Return the lowest number within `channel_max` that no channel holds.
 
         :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`, or a
-            closed channel whose close callbacks are still running holds the only free number.
+            closed channel whose close callbacks are still running, or one whose close crossed the
+            broker's, holds the only free number.
         """
         self._check_free_channel()
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
