@@ -1695,6 +1695,8 @@ class Channel:
 
         # If the channel is blocking, add subsequent commands to our stack
         if self._blocking:
+            # Raise an encode error here; sent later, it would abort the connection (#1899).
+            method.encode()
             LOGGER.debug(
                 'Already in blocking state, so enqueueing method %s; '
                 'acceptable_replies=%r', method, acceptable_replies)
