@@ -9,7 +9,8 @@ from twisted.internet import defer, reactor
 from twisted.internet import error as twisted_error
 from twisted.python.failure import Failure
 
-from pika import spec
+import pika
+from pika import exceptions, spec
 from pika.adapters.twisted_connection import (
     ClosableDeferredQueue,
     ReceivedMessage,
@@ -1049,7 +1050,9 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         error = Failure(RuntimeError('testreason'))
         self.conn.connection_lost(error)
-        self.conn._on_stream_terminated.assert_called_with(error.value)
+        (reason,), _ = self.conn._on_stream_terminated.call_args
+        self.assertIsInstance(reason, exceptions.StreamLostError)
+        self.assertIs(reason.__cause__, error.value)
         self.assertIsNone(self.conn._transport)
 
     def test_connection_lost_connectiondone(self):
@@ -1058,7 +1061,8 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         error = Failure(twisted_error.ConnectionDone())
         self.conn.connection_lost(error)
-        self.assertEqual(self.conn._error, error.value)
+        self.assertIsInstance(self.conn._error, exceptions.StreamLostError)
+        self.assertIn('EOF', str(self.conn._error))
         self.conn._on_stream_terminated.assert_called_with(None)
         self.assertIsNone(self.conn._transport)
 
@@ -1072,14 +1076,47 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.assertIs(self.conn._error, reason)
         self.conn._on_stream_terminated.assert_called_with(None)
 
+    def test_connection_lost_keeps_the_reason_when_the_teardown_is_not_clean(
+            self):
+        self.conn._on_stream_terminated = mock.Mock()
+        self.conn.connection_made(mock.Mock())
+        reason = ConnectionClosedByBroker(403, 'ACCESS_REFUSED')
+        self.conn._terminate_stream(reason)
+        self.conn.connection_lost(Failure(twisted_error.ConnectionLost()))
+        self.assertIs(self.conn._error, reason)
+        self.conn._on_stream_terminated.assert_called_with(None)
+
     def test_connection_lost_reports_a_peer_eof_during_a_graceful_close(self):
         # close() records ConnectionClosedByClient before CloseOk arrives, without disconnecting.
         self.conn._on_stream_terminated = mock.Mock()
         self.conn.connection_made(mock.Mock())
         self.conn._error = ConnectionClosedByClient(200, 'bye')
-        done = twisted_error.ConnectionDone()
-        self.conn.connection_lost(Failure(done))
-        self.assertIs(self.conn._error, done)
+        self.conn.connection_lost(Failure(twisted_error.ConnectionDone()))
+        self.assertIsInstance(self.conn._error, exceptions.StreamLostError)
+
+    def test_a_lost_stream_during_the_handshake_is_reported_like_other_adapters(
+            self):
+        on_open_error = mock.Mock()
+        for lost, state, expected in (
+            (twisted_error.ConnectionDone(), self.conn.CONNECTION_START,
+             exceptions.ProbableAuthenticationError),
+            (twisted_error.ConnectionLost(), self.conn.CONNECTION_PROTOCOL,
+             exceptions.IncompatibleProtocolError),
+            (exceptions.InvalidFrameError('bad'), self.conn.CONNECTION_TUNE,
+             exceptions.StreamLostError),
+        ):
+            with self.subTest(lost=type(lost).__name__):
+                conn = _TwistedConnectionAdapter(
+                    pika.ConnectionParameters(),
+                    on_open_callback=mock.Mock(),
+                    on_open_error_callback=on_open_error,
+                    on_close_callback=mock.Mock(),
+                    custom_reactor=mock.Mock())
+                conn.connection_made(mock.Mock())
+                conn.connection_state = state
+                conn.connection_lost(Failure(lost))
+                error = on_open_error.call_args[0][1]
+                self.assertIsInstance(error, expected)
 
     def test_data_received(self):
         # Verify that the received data is forwarded to the Connection.
