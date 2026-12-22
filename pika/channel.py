@@ -1682,7 +1682,7 @@ class Channel:
         :param acceptable_replies: A (possibly empty) sequence of
             replies this RPC call expects or None
         :param on_sent: Called once *method* is written, which for an enqueued request is when
-            `_on_synchronous_complete` sends it
+            `_on_synchronous_complete` sends it; it must not raise, since the frame is already sent
         """
         assert method.synchronous, (
             f'Only synchronous-capable methods may be used with _rpc: {method!r}'

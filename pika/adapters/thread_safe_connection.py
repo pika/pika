@@ -1582,16 +1582,9 @@ class Channel:
                     ack_nack_callback, method_frame)
 
             def _arm_seq_no() -> None:
-                # Runs on the IOLoop thread the moment Confirm.Select is
-                # written, which can be after publishes the IOLoop wrote while
-                # Select waited behind another RPC (#1956).  Arming from the
-                # calling thread once the RPC returns instead would miss each
-                # publish issued during the round trip: the broker numbers
-                # those from 1, leaving the counter behind its delivery tags.
-                #
-                # Arm only once.  A confirm_delivery that timed out may still
-                # have reached the broker, and the retry's second Confirm.Select
-                # does not reset the broker's counter, so neither may this.
+                # The broker numbers tags from the first publish after Select is written (#1956).
+                # Arm once: a timed-out call's Select may have reached the broker, and a retry's
+                # second Select does not reset its counter.
                 if self._next_publish_seq_no is None:
                     self._next_publish_seq_no = 0
 

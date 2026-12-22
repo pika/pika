@@ -1209,6 +1209,15 @@ class ChannelTests(unittest.TestCase):
         self.assertRaises(exceptions.MethodNotImplemented,
                           self.obj.confirm_delivery, logging.debug)
 
+    def test_select_confirms_reports_the_select_as_soon_as_it_is_written(self):
+        self.obj._set_state(self.obj.OPEN)
+        written = []
+        self.obj._send_method = mock.Mock(
+            side_effect=lambda method, *args: written.append(method.NAME))
+        self.obj._select_confirms(mock.Mock(), mock.Mock(),
+                                  lambda: written.append('on_sent'))
+        self.assertEqual(written, ['Confirm.Select', 'on_sent'])
+
     def test_select_confirms_reports_a_queued_select_when_it_is_written(self):
         self.obj._set_state(self.obj.OPEN)
         written = []
