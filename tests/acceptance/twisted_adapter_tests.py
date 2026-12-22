@@ -524,6 +524,27 @@ class TwistedChannelTestCase(TestCase):
         self.assertEqual(self.pika_channel.basic_get.call_count, 2)
 
     @pytest.mark.timeout(5)
+    def test_cancelled_basic_get_requeues_its_late_message(self):
+        cases = [
+            (False, True, [mock.call(7, requeue=True)]),
+            (True, True, []),
+            (False, False, []),
+        ]
+        for auto_ack, is_open, rejected in cases:
+            with self.subTest(auto_ack=auto_ack, is_open=is_open):
+                self.pika_channel.reset_mock()
+                self.pika_channel.is_open = is_open
+                d = self.channel.basic_get(queue='testqueue', auto_ack=auto_ack)
+                d.cancel()
+                self.assertFailure(d, defer.CancelledError)
+                self.pika_channel.basic_get.call_args[1]['callback'](
+                    self.pika_channel, spec.Basic.GetOk(delivery_tag=7),
+                    spec.BasicProperties(), b'late')
+                self.assertEqual(self.pika_channel.basic_reject.call_args_list,
+                                 rejected)
+                self.assertIsNone(self.channel._basic_get_deferred)
+
+    @pytest.mark.timeout(5)
     def test_basic_get_empty(self):
         # Verify that the basic_get method works when the queue is empty.
         self.pika_channel.add_callback.assert_called_with(
