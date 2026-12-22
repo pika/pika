@@ -2347,8 +2347,10 @@ class Connection:
             except BaseException as exc:
                 # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
                 # it does not hang forever (#1873).
-                reason: BaseException = exc
-                if not isinstance(exc, Exception):
+                reason: Exception
+                if isinstance(exc, Exception):
+                    reason = exc
+                else:
                     # Raised on a caller's thread, a BaseException such as SystemExit would end or
                     # interrupt that thread instead of reporting the closed connection.
                     reason = AMQPConnectionError(
@@ -2375,6 +2377,7 @@ class Connection:
                         evt.set()
                     self._blocking_waiters.clear()
                 self._publish_gate.close()
+                self._close_after_crash(reason)
                 # Wake __init__ if it crashed before the connection opened.
                 if not self._connected_event.is_set():
                     self._connect_error = reason
@@ -2445,6 +2448,30 @@ class Connection:
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
             self._user_on_close_callback(_connection, reason)
+
+    def _close_after_crash(self, reason: Exception) -> None:
+        """
+        Close the transport and run the close callbacks once the IOLoop died, as a lost stream does.
+
+        Runs on the IOLoop thread once `ioloop.start()` has raised. The close completes through the
+        loop, so it is run again; anything raised there is logged rather than retried.
+
+        :param reason: The recorded close reason, passed to the channel and connection callbacks.
+        """
+        connection = self._connection
+        try:
+            if connection.is_closed:
+                return
+            connection._terminate_stream(reason)
+            # A stop queued before the crash can end the first run early.
+            for _ in range(2):
+                if connection.is_closed:
+                    break
+                connection.ioloop.start()
+        except BaseException:
+            # The caller re-raises the exception that ended the first run.
+            LOGGER.exception(
+                'Failed to close the connection after the IOLoop thread ended')
 
     def _clean_up_after_ioloop(self, contain: bool) -> None:
         """
