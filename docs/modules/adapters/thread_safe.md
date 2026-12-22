@@ -44,7 +44,7 @@ The `on_message_callback` registered with `basic_consume` is dispatched on a per
 - Acknowledging and publishing (`basic_ack`, `basic_nack`, `basic_reject`, `basic_publish`) are safe to call from within the callback
 - `close()` is the one method that is not: see [What a close does to queued callbacks](#what-a-close-does-to-queued-callbacks)
 
-Four callbacks run on the IOLoop thread instead: `basic_publish`'s `on_publish`, `on_close_callback`, `on_open_error_callback`, and anything passed to `add_callback_threadsafe`. Do not block in them. A blocking call there that would wait for the calling IOLoop thread, on the same connection or through another connection whose IOLoop is waiting for this one, raises `RuntimeError` instead of deadlocking.
+Four callbacks run on the IOLoop thread instead: `basic_publish`'s `on_publish`, `on_close_callback`, `on_open_error_callback`, and anything passed to `add_callback_threadsafe`. Do not block in them. A blocking call there that would wait for the calling IOLoop thread, on the same connection or through another connection whose IOLoop is waiting for this one, raises `RuntimeError` instead of deadlocking; `close()` and `abort()` in that position start the close and return without waiting.
 
 ## What happens when your callback raises
 

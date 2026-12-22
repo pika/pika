@@ -464,39 +464,42 @@ _ioloop_waits: dict[threading.Thread, Connection] = {}
 _ioloop_waits_lock = threading.Lock()
 
 
+class _WaitCycleError(RuntimeError):
+    """Raised by `_waiting_for`; the closes catch it and close without waiting."""
+
+
 @contextlib.contextmanager
 def _waiting_for(connection: Connection) -> Iterator[None]:
     """
     Record, for the duration, that the calling IOLoop thread waits for *connection*'s IOLoop.
 
-    Does nothing on a thread that is not a `Connection`'s IOLoop thread.
+    Does nothing on a thread that is not a `Connection`'s IOLoop thread, inside a wait already
+    recorded, or once *connection* has closed, since a closed connection's calls raise its close
+    reason without waiting.
 
     :param connection: The connection whose IOLoop thread has to run for the wait to end.
-    :raises RuntimeError: if that IOLoop thread is the calling thread, or is itself waiting,
+    :raises _WaitCycleError: if that IOLoop thread is the calling thread, or is itself waiting,
         directly or through other connections, for the calling thread.
     """
     current = threading.current_thread()
-    if not getattr(current, '_pika_ioloop', False):
+    if (not getattr(current, '_pika_ioloop', False) or
+            current in _ioloop_waits or connection._closed_reason is not None):
         yield
         return
     with _ioloop_waits_lock:
         target: Connection | None = connection
         while target is not None:
             if target._ioloop_thread is current:
-                raise RuntimeError(
+                raise _WaitCycleError(
                     'a blocking call on a Connection IOLoop thread would deadlock: the IOLoop it '
                     'waits for is waiting for this thread')
             target = _ioloop_waits.get(target._ioloop_thread)
-        previous = _ioloop_waits.get(current)
         _ioloop_waits[current] = connection
     try:
         yield
     finally:
         with _ioloop_waits_lock:
-            if previous is None:
-                del _ioloop_waits[current]
-            else:
-                _ioloop_waits[current] = previous
+            del _ioloop_waits[current]
 
 
 def _refuses_a_wait_cycle(method: _F) -> _F:
@@ -1166,6 +1169,8 @@ class Channel:
             response coming back.
         :returns: The broker response frame.
         :raises TimeoutError: if *timeout* expires.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         :raises Exception: if the connection or channel closes first.
         """
         ready, error = self._register_waiter()
@@ -1401,6 +1406,8 @@ class Channel:
         :returns: The Basic.QosOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1437,6 +1444,8 @@ class Channel:
         :returns:``(method, properties, body)`` or ``(None, None, None)``.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
         ready, error = self._register_waiter()
         result = [None, None, None]
@@ -1647,6 +1656,8 @@ class Channel:
         :raises TypeError: if *ack_nack_callback* is not callable.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
         validators.require_callback(ack_nack_callback, 'ack_nack_callback')
 
@@ -1725,6 +1736,8 @@ class Channel:
         :raises TypeError: if *on_message_callback* is not callable.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
         validators.require_callback(on_message_callback, 'on_message_callback')
 
@@ -1768,6 +1781,8 @@ class Channel:
         :returns: The Basic.CancelOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1804,6 +1819,8 @@ class Channel:
         :returns: The Queue.DeclareOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1847,6 +1864,8 @@ class Channel:
         :returns: The Exchange.DeclareOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1885,6 +1904,8 @@ class Channel:
         :returns: The Queue.BindOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1920,6 +1941,8 @@ class Channel:
         :returns: The Queue.UnbindOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1953,6 +1976,8 @@ class Channel:
         :returns: The Queue.DeleteOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -1981,6 +2006,8 @@ class Channel:
         :returns: The Queue.PurgeOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -2012,6 +2039,8 @@ class Channel:
         :returns: The Exchange.BindOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -2047,6 +2076,8 @@ class Channel:
         :returns: The Exchange.UnbindOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -2078,6 +2109,8 @@ class Channel:
         :returns: The Exchange.DeleteOk method frame.
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
 
         def send(
@@ -2089,7 +2122,6 @@ class Channel:
 
         return self._blocking_rpc('exchange_delete', send, timeout)
 
-    @_refuses_a_wait_cycle
     def close(self,
               reply_code: int = 0,
               reply_text: str = 'Normal shutdown',
@@ -2103,7 +2135,9 @@ class Channel:
         channel that is still consuming.
 
         If the channel is already closed or closing, returns immediately. Safe to call from any
-        thread.
+        thread. On a `Connection` IOLoop thread whose wait would deadlock, because the IOLoop it
+        waits for is that thread or is waiting for it, the close is started and not waited for: the
+        consumers are not cancelled first, and the channel's pool is shut down with the connection.
 
         *timeout* bounds the whole call, shared across the cancellations, the queued callbacks, the
         wait for Channel.CloseOk and the pool shutdown, so a slow or wedged delivery callback cannot
@@ -2122,6 +2156,29 @@ class Channel:
         :raises Exception: if the connection is closed or the channel is closed by the broker rather
             than by this client.
         """
+        try:
+            self._close_and_wait(reply_code, reply_text, timeout)
+        except _WaitCycleError:
+            LOGGER.debug(
+                'Channel %s close not awaited: its IOLoop is waiting for this thread',
+                self._channel.channel_number)
+            self._wrapper._schedule_unchecked(
+                functools.partial(self._close_without_waiting, reply_code,
+                                  reply_text))
+
+    def _close_without_waiting(self, reply_code: int, reply_text: str) -> None:
+        """Close the raw channel on the IOLoop thread; the pool is left for the connection."""
+        if not (self._channel.is_closed or self._channel.is_closing):
+            try:
+                self._channel.close(reply_code=reply_code,
+                                    reply_text=reply_text)
+            except Exception:
+                LOGGER.debug('channel close() raised', exc_info=True)
+
+    @_refuses_a_wait_cycle
+    def _close_and_wait(self, reply_code: int, reply_text: str,
+                        timeout: float | None) -> None:
+        """Close as `close` describes, waiting for each phase."""
         deadline = None if timeout is None else time.monotonic() + timeout
         # Registered before the quiesce below, so a connection that is already
         # gone raises here rather than after a pointless cancel-and-drain, and
@@ -2650,6 +2707,8 @@ class Connection:
         :raises Exception: if the connection is closed before the channel opens.
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         :raises TimeoutError: if *timeout* expires before the channel opens.
+        :raises RuntimeError: on a `Connection` IOLoop thread, if the IOLoop this call waits for
+            is that thread or is waiting for it.
         """
         ready = threading.Event()
         result: list[pika.channel.Channel] = []
@@ -2721,7 +2780,9 @@ class Connection:
         those callbacks issue still reach the broker (#1763).  Cancelling the consumers is an
         observable effect of closing a connection that is still consuming.  That phase is skipped
         when ``close()`` is called from a pool worker or from the IOLoop thread, as described below,
-        and on those paths the queued callbacks run after the teardown as they did before.
+        or from another connection's IOLoop thread that this connection's IOLoop is waiting for,
+        which is treated like a pool worker.  On those paths the queued callbacks run after the
+        teardown as they did before.
 
         Then it refuses new publishes, which raise
         [`ConnectionWrongStateError`][pika.exceptions.ConnectionWrongStateError], and waits within
@@ -2775,12 +2836,28 @@ class Connection:
         with self._channel_waiters_lock:
             if self._closed_reason is not None:
                 return
-        self._close_and_wait(timeout)
+        try:
+            self._close_and_wait(timeout)
+        except _WaitCycleError:
+            LOGGER.debug(
+                'Connection %s close not awaited: its IOLoop is waiting for this thread',
+                self._instance_id)
+            self._close_from_another_thread(timeout, can_wait=False)
 
     @_refuses_a_wait_cycle
     def _close_and_wait(self, timeout: float | None) -> None:
-        """Close from a thread other than the IOLoop's, as `close` describes."""
-        is_pool_worker = self._is_pool_worker_thread()
+        self._close_from_another_thread(timeout, can_wait=True)
+
+    def _close_from_another_thread(self, timeout: float | None,
+                                   can_wait: bool) -> None:
+        """
+        Close from a thread other than the IOLoop's, as `close` describes.
+
+        :param timeout: As for `close`.
+        :param can_wait: False when the IOLoop is waiting for this thread, which is then treated
+            like a pool worker: the close is scheduled and not waited for.
+        """
+        is_pool_worker = not can_wait or self._is_pool_worker_thread()
         close_deadline = (None if timeout is None else time.monotonic() +
                           timeout)
         # Separate from close_deadline: this one arms the IOLoop timer that is

@@ -10,7 +10,7 @@ Notes for each release are also published on the [GitHub releases page](https://
 
 A heartbeat callable that raises, or returns an invalid value, while the connection is tuned now ends the connection attempt with its own exception, which reaches `on_open_error_callback` or is raised by `BlockingConnection`. In 1.5.2 it arrived as a `StreamLostError` with that exception as its `__cause__`, or as `ProbableAccessDeniedError` when it was an `OSError`, so `except AMQPConnectionError` no longer catches it (#1917, #1925).
 
-On `pika.Connection`, a blocking call made on a connection's IOLoop thread, from `add_callback_threadsafe`, `on_publish`, `on_close_callback` or `on_open_error_callback`, now raises `RuntimeError` when it would wait for that thread: a call on the same connection, or on another connection whose IOLoop is waiting for this one. In 1.5.2 it waited out its timeout, or forever with `timeout=None` (#1882).
+On `pika.Connection`, a blocking call such as `queue_declare` made on a connection's IOLoop thread, from `add_callback_threadsafe`, `on_publish` or `on_close_callback`, now raises `RuntimeError` when it would wait for that thread: a call on the same open connection, or on another connection whose IOLoop is waiting for this one. In 1.5.2 it raised `TimeoutError` once its timeout expired, or hung with `timeout=None`. `close()` and `abort()` in that position start the close and return without waiting for it (#1882).
 
 ## Upgrading to 1.5.2
 

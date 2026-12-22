@@ -90,7 +90,7 @@ class TestBlockingCallsBetweenTwoIOLoopsDoNotDeadlock(ThreadSafeTestCaseBase):
         conn_a, conn_b = self._connect(), self._connect()
         ch_a, ch_b = conn_a.channel(), conn_b.channel()
         outcomes = {}
-        done = threading.Event()
+        done = {'a': threading.Event(), 'b': threading.Event()}
 
         def on_a():
             deadline = time.monotonic() + 5
@@ -104,6 +104,7 @@ class TestBlockingCallsBetweenTwoIOLoopsDoNotDeadlock(ThreadSafeTestCaseBase):
                 outcomes['a'] = None
             except Exception as exc:
                 outcomes['a'] = exc
+            done['a'].set()
 
         def on_b():
             try:
@@ -113,13 +114,16 @@ class TestBlockingCallsBetweenTwoIOLoopsDoNotDeadlock(ThreadSafeTestCaseBase):
                 outcomes['b'] = None
             except Exception as exc:
                 outcomes['b'] = exc
-            done.set()
+            done['b'].set()
 
         conn_a.add_callback_threadsafe(on_a)
         conn_b.add_callback_threadsafe(on_b)
-        self.assertTrue(done.wait(timeout=20))
-        self.assertIsInstance(outcomes['a'], RuntimeError)
-        self.assertIsNone(outcomes['b'])
+        for side in done.values():
+            self.assertTrue(side.wait(timeout=20))
+        # Normally A's call raises; if B's IOLoop is slow to start waiting, B's does instead.
+        self.assertEqual(
+            sorted(type(exc).__name__ for exc in outcomes.values()),
+            ['NoneType', 'RuntimeError'])
 
 
 class TestBasicLifecycle(ThreadSafeTestCaseBase):
