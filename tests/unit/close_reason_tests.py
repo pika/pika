@@ -1,5 +1,6 @@
 """A close whose reason cannot be encoded leaves the connection, or a `pika.Connection` channel, as it was."""
 
+import threading
 import unittest
 from unittest import mock
 
@@ -42,13 +43,49 @@ class CloseReasonTests(unittest.TestCase):
         self.assertTrue(self.connection.is_open)
 
     def test_thread_safe_close_refuses_the_reason_before_cancelling(self):
-        raw = mock.MagicMock(channel_number=5, is_open=True, is_closed=False)
+        raw = mock.MagicMock(channel_number=5,
+                             is_open=True,
+                             is_closed=False,
+                             is_closing=False)
         ch = thread_safe_connection.Channel(raw, mock.MagicMock())
         with mock.patch.object(ch, '_quiesce') as quiesce:
             with self.assertRaises(exceptions.ShortStringTooLong):
                 ch.close(reply_text=TOO_LONG)
         quiesce.assert_not_called()
         raw.close.assert_not_called()
+
+    def test_closing_an_opening_connection_accepts_any_reason(self):
+        connection = ConstructibleConnection(internal_connection_workflow=False)
+        connection._set_connection_state(connection.CONNECTION_TUNE)
+        with mock.patch.object(connection, '_terminate_stream') as terminate:
+            connection.close(320, TOO_LONG)
+        self.assertIsInstance(terminate.call_args[0][0],
+                              exceptions.ConnectionOpenAborted)
+
+    def _thread_safe_channel(self, **raw_state):
+        raw = mock.MagicMock(channel_number=5, **raw_state)
+        wrapper = mock.MagicMock(_closed_reason=None, _blocking_waiters=[])
+        wrapper._channel_waiters_lock = threading.Lock()
+        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+        return thread_safe_connection.Channel(raw, wrapper), raw
+
+    def test_thread_safe_close_of_a_closed_channel_accepts_any_reason(self):
+        ch, raw = self._thread_safe_channel(is_open=False,
+                                            is_closed=True,
+                                            is_closing=False)
+        with mock.patch.object(ch, '_quiesce'):
+            ch.close(reply_text=TOO_LONG, timeout=1)
+        raw.close.assert_not_called()
+
+    def test_thread_safe_abort_replaces_a_reason_it_cannot_send(self):
+        ch, _raw = self._thread_safe_channel(is_open=True,
+                                             is_closed=False,
+                                             is_closing=False)
+        with mock.patch.object(ch, 'close') as close:
+            ch.abort(reply_code=320, reply_text=TOO_LONG)
+        close.assert_called_once_with(reply_code=0,
+                                      reply_text='Normal shutdown',
+                                      timeout=10)
 
 
 if __name__ == '__main__':
