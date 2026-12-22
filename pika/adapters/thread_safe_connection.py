@@ -2064,7 +2064,11 @@ class Channel:
             regardless. Defaults to 10 seconds. Pass ``None`` to wait indefinitely.
         :raises Exception: if the connection is closed or the channel is closed by the broker rather
             than by this client.
+        :raises ShortStringTooLong: if *reply_text* encodes to more than 255 bytes, before any
+            consumer is cancelled.
         """
+        # Refuse a bad reason before the quiesce cancels the consumers (#1971).
+        spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
         deadline = None if timeout is None else time.monotonic() + timeout
         # Registered before the quiesce below, so a connection that is already
         # gone raises here rather than after a pointless cancel-and-drain, and

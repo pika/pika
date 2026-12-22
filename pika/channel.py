@@ -722,6 +722,8 @@ class Channel:
         :param reply_code: The reason code to send to broker
         :param reply_text: The reason text to send to broker
         :raises ChannelWrongStateError: if channel is closed or closing
+        :raises ShortStringTooLong: if *reply_text* encodes to more than 255 bytes; the channel
+            stays open.
         """
         if self.is_closed or self.is_closing:
             # Whoever is calling `close` might expect the on-channel-close-cb
