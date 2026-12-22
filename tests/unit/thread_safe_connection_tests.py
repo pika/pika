@@ -1,6 +1,7 @@
 """Tests for pika.adapters.thread_safe_connection."""
 
 import asyncio
+import collections
 import contextlib
 import socket
 import threading
@@ -4325,6 +4326,8 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
                 return mock_conn
 
             MockSelectConn.side_effect = fake_init
+            queued = MagicMock()
+            mock_conn.ioloop._callbacks = collections.deque([queued])
             gate = threading.Event()
             mock_conn.ioloop.start.side_effect = lambda: (gate.wait(5), start())
             conn = Connection(
@@ -4334,6 +4337,9 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             conn._ioloop_thread.join(timeout=5)
 
         mock_conn._terminate_stream.assert_called_once_with(crash)
+        # Dropped, as closing the loop would drop it, rather than run by the second start.
+        self.assertEqual(len(mock_conn.ioloop._callbacks), 0)
+        queued.assert_not_called()
         self.assertEqual(len(starts), 2)
         self.assertEqual(closed, [crash])
 
