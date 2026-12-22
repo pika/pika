@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import enum
+import functools
 import itertools
 import logging
 import queue
@@ -2307,6 +2308,7 @@ class Connection:
         self._blocking_waiters: list[tuple[threading.Event,
                                            list[BaseException | None]]] = []
         self._channels: list[Channel] = []
+        self._ioloop_crashed = False
         self._publish_gate = _PublishGate(
             _AsyncTransportBase._WRITE_HIGH_WATER_BYTES)
         self._unsent_reported = False
@@ -2345,8 +2347,10 @@ class Connection:
             except BaseException as exc:
                 # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
                 # it does not hang forever (#1873).
-                reason: BaseException = exc
-                if not isinstance(exc, Exception):
+                reason: Exception
+                if isinstance(exc, Exception):
+                    reason = exc
+                else:
                     # Raised on a caller's thread, a BaseException such as SystemExit would end or
                     # interrupt that thread instead of reporting the closed connection.
                     reason = AMQPConnectionError(
@@ -2374,10 +2378,19 @@ class Connection:
                 if not self._connected_event.is_set():
                     self._connect_error = reason
                     self._connected_event.set()
-                if not isinstance(exc, Exception):
-                    # Re-raising `exc` matters more than the cleanup.
+                self._ioloop_crashed = True
+                late = self._close_after_crash(reason)
+                if not isinstance(exc, Exception) or late is not None:
+                    if late is not None and not isinstance(exc, Exception):
+                        LOGGER.error(
+                            '%r while closing after %r was not re-raised', late,
+                            exc)
+                    # Re-raising matters more than the cleanup.
                     self._clean_up_after_ioloop(contain=True)
-                    raise
+                    if not isinstance(exc, Exception):
+                        raise
+                    assert late is not None
+                    raise late from None
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()
             self._clean_up_after_ioloop(contain=False)
@@ -2392,15 +2405,17 @@ class Connection:
 
         # Block the calling thread until the connection is open or fails.
         if not self._connected_event.wait(timeout=timeout):
-            self._connect_error = TimeoutError(
+            timed_out = TimeoutError(
                 f'connection attempt timed out after {timeout} seconds')
+            self._connect_error = timed_out
             self._connection.ioloop.add_callback_threadsafe(
                 self._connection.ioloop.stop)
             # Wait for the IOLoop thread to exit so it can shut down the
             # consumer and connection pools before we raise.  Otherwise
             # those pools' worker threads outlive __init__.
             self._ioloop_thread.join(timeout=timeout)
-            raise self._connect_error
+            # Not self._connect_error, which a crash during the join replaces (#1875).
+            raise timed_out
         if self._connect_error is not None:
             # IOLoop thread already exited (open-error path stops the
             # IOLoop) but its cleanup tail may still be running; wait
@@ -2430,13 +2445,44 @@ class Connection:
         # if a pool worker is mid-callback).
         self._connection.ioloop.stop()
         with self._channel_waiters_lock:
-            self._record_closed_reason(reason)
+            # After a crash the reason is already recorded, and a woken caller may since have
+            # raised it, adding its frames; recording it again would keep them (#1875).
+            if reason is not self._closed_reason:
+                self._record_closed_reason(reason)
             for evt, err in self._blocking_waiters:
                 err[0] = reason
                 evt.set()
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
             self._user_on_close_callback(_connection, reason)
+
+    def _close_after_crash(self, reason: Exception) -> BaseException | None:
+        """
+        Close the transport and run the close callbacks once the IOLoop died, as a lost stream does.
+
+        Runs on the IOLoop thread once `ioloop.start()` has raised. The loop runs once more to
+        complete the close, running pika's queued work but skipping the application's (see
+        `_run_application_callback`); if it stops without closing the connection, that is logged. An
+        `Exception` raised in that run is logged; any other `BaseException` is returned.
+
+        :param reason: The recorded close reason, passed to the channel and connection callbacks.
+        :returns: The `BaseException` that ended the run, or `None`.
+        """
+        connection = self._connection
+        try:
+            if connection.is_closed:
+                return None
+            connection._terminate_stream(reason)
+            connection.ioloop.start()
+            if not connection.is_closed:
+                LOGGER.error('The IOLoop stopped before the connection closed '
+                             'after its thread ended')
+        except Exception:
+            LOGGER.exception(
+                'Failed to close the connection after the IOLoop thread ended')
+        except BaseException as late:
+            return late
+        return None
 
     def _clean_up_after_ioloop(self, contain: bool) -> None:
         """
@@ -2919,7 +2965,22 @@ class Connection:
                 'add_callback_threadsafe() called from the IOLoop thread on a '
                 'closed connection; the callback may not run',
                 exc_info=True)
-        self._schedule_unchecked(callback)
+        self._schedule_unchecked(
+            functools.partial(self._run_application_callback, callback))
+
+    def _run_application_callback(self, callback) -> None:
+        """
+        Run an application callback from `add_callback_threadsafe`, unless the IOLoop crashed.
+
+        After a crash the loop runs once more to close the connection (#1875). A callback queued for
+        the dead connection is skipped then, since it could raise again or never return.
+
+        :param callback: Zero-argument callable.
+        """
+        if self._ioloop_crashed:
+            LOGGER.debug('Skipped %r, queued for a crashed IOLoop', callback)
+            return
+        callback()
 
     def _schedule_unchecked(self, callback) -> None:
         """
