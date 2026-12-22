@@ -155,11 +155,10 @@ class TwistedChannel:
                            reason: Exception | None) -> None:
         # enter the closed state
         self._closed = reason
-        # errback all pending calls; an errback may cancel another, which then has fired
+        # errback all pending calls; each errback removes itself from _calls
         calls, self._calls = self._calls, set()
         for d in calls:
-            if not d.called:
-                d.errback(self._closed)
+            d.errback(self._closed)
         # errback all pending deliveries
         for d in self._deliveries.values():
             d.errback(self._closed)
@@ -1401,7 +1400,7 @@ class TwistedProtocolConnection(protocol.Protocol):
         # optional while the pending calls are not.
         calls, self._calls = self._calls, set()
         for call in calls:
-            # See TwistedChannel._on_channel_closed.
+            # An errback may cancel another, and a canceller disables suppression.
             if not call.called:
                 call.errback(exception)
 
