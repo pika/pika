@@ -738,6 +738,38 @@ class TwistedChannelTestCase(TestCase):
         assert d.called
 
     @pytest.mark.timeout(5)
+    def test_cancelled_call_ignores_its_late_reply_and_the_close(self):
+        self.pika_channel.queue_declare.__name__ = 'queue_declare'
+        d = self.channel.queue_declare(queue='testqueue')
+        d.cancel()
+        self.assertFailure(d, defer.CancelledError)
+        self.assertEqual(self.channel._calls, set())
+        # Twisted suppresses one late callback after a cancel; a second
+        # firing, from the close, is what raised AlreadyCalledError.
+        self.pika_channel.queue_declare.call_args[1]['callback']('late')
+        self.channel._on_channel_closed(mock.Mock(), RuntimeError('testing'))
+        assert self.channel.on_closed.called
+
+    @pytest.mark.timeout(5)
+    def test_cancelled_basic_consume_cancels_the_consumer(self):
+        self.pika_channel.is_open = True
+        d = self.channel.basic_consume(queue='testqueue')
+        d.cancel()
+        self.assertFailure(d, defer.CancelledError)
+        kwargs = self.pika_channel.basic_consume.call_args[1]
+        kwargs['callback'](Method(
+            1, spec.Basic.ConsumeOk(consumer_tag='testconsumertag')))
+        self.pika_channel.basic_cancel.assert_called_once_with(
+            'testconsumertag')
+        kwargs['on_message_callback'](self.pika_channel,
+                                      spec.Basic.Deliver(delivery_tag=3), None,
+                                      b'in flight')
+        self.pika_channel.basic_reject.assert_called_once_with(3, requeue=True)
+        self.assertEqual(self.channel._consumers, {})
+        self.assertEqual(self.channel._calls, set())
+        self.channel._on_channel_closed(mock.Mock(), RuntimeError('testing'))
+
+    @pytest.mark.timeout(5)
     def test_delivery_confirmation_errback_on_close(self):
         # Verify deliveries that haven't had their callback invoked errback when
         # the channel closes.
@@ -806,6 +838,38 @@ class TwistedProtocolConnectionTestCase(TestCase):
         self.assertEqual(len(self.conn._calls), 0)
         self.assertFailure(d, RuntimeError)
         assert d.called
+
+    @pytest.mark.timeout(5)
+    def test_cancelled_channel_is_closed_and_the_connection_close_fires(self):
+        impl_channel = mock.Mock(is_closing=False, is_closed=False)
+        self.conn_impl_mock.channel.return_value = impl_channel
+        self.conn._on_connection_ready(mock.Mock())
+        closed = self.conn.closed
+        assert closed is not None
+
+        d = self.conn.channel()
+        d.cancel()
+        self.assertFailure(d, defer.CancelledError)
+        impl_channel.close.assert_called_once_with()
+        self.assertEqual(len(self.conn._calls), 0)
+        # A late open callback, which the real channel suppresses once closing.
+        self.conn_impl_mock.channel.call_args[0][1](impl_channel)
+
+        self.conn._on_connection_closed(mock.Mock(), RuntimeError('testing'))
+        assert closed.called
+
+    @pytest.mark.timeout(5)
+    def test_connection_close_skips_a_channel_an_errback_cancelled(self):
+        self.conn_impl_mock.channel.return_value = mock.Mock(is_closing=False,
+                                                             is_closed=False)
+        self.conn._on_connection_ready(mock.Mock())
+        closed = self.conn.closed
+        assert closed is not None
+        first, second = self.conn.channel(), self.conn.channel()
+        for d, other in ((first, second), (second, first)):
+            d.addErrback(lambda _f, o=other: o.cancel())
+        self.conn._on_connection_closed(mock.Mock(), RuntimeError('testing'))
+        assert closed.called
 
     @pytest.mark.timeout(5)
     def test_channel_raises_impl_error_synchronously(self):
