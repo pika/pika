@@ -2136,8 +2136,9 @@ class Channel:
 
         If the channel is already closed or closing, returns immediately. Safe to call from any
         thread. On a `Connection` IOLoop thread whose wait would deadlock, because the IOLoop it
-        waits for is that thread or is waiting for it, the close is started and not waited for: the
-        consumers are not cancelled first, and the channel's pool is shut down with the connection.
+        waits for is that thread or is waiting for it, the close is started and not waited for: as
+        with [`pika.channel.Channel.close`][pika.channel.Channel.close], deliveries already dispatched
+        are then discarded, and with ``auto_ack=True`` they are lost.
 
         *timeout* bounds the whole call, shared across the cancellations, the queued callbacks, the
         wait for Channel.CloseOk and the pool shutdown, so a slow or wedged delivery callback cannot
@@ -2167,13 +2168,19 @@ class Channel:
                                   reply_text))
 
     def _close_without_waiting(self, reply_code: int, reply_text: str) -> None:
-        """Close the raw channel on the IOLoop thread; the pool is left for the connection."""
-        if not (self._channel.is_closed or self._channel.is_closing):
-            try:
-                self._channel.close(reply_code=reply_code,
-                                    reply_text=reply_text)
-            except Exception:
-                LOGGER.debug('channel close() raised', exc_info=True)
+        """Close the raw channel on the IOLoop thread, then shut its pool down without joining."""
+        if self._channel.is_closed or self._channel.is_closing:
+            return
+        try:
+            self._channel.add_on_close_callback(self._release_pool_on_close)
+            self._channel.close(reply_code=reply_code, reply_text=reply_text)
+        except Exception:
+            LOGGER.debug('channel close() raised', exc_info=True)
+
+    def _release_pool_on_close(self, _channel, _reason) -> None:
+        # After Channel.CloseOk nothing more is dispatched, so the pool can stop taking work.
+        if self._claim_pool_shutdown():
+            self._consumer_work_pool.shutdown(wait=False)
 
     @_refuses_a_wait_cycle
     def _close_and_wait(self, reply_code: int, reply_text: str,

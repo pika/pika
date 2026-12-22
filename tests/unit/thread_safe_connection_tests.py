@@ -5756,6 +5756,7 @@ class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
             with self.subTest(method=name):
                 ch, raw_ch, wrapper, as_own_ioloop = self._own_ioloop_channel()
                 raw_ch.is_closing = False
+                wrapper._channels = [ch]
                 method = getattr(ch, name)
                 self.assertIsNone(
                     _on_ioloop_thread(
@@ -5764,6 +5765,14 @@ class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
                 wrapper._schedule_unchecked.call_args[0][0]()
                 raw_ch.close.assert_called_once_with(
                     reply_code=0, reply_text='Normal shutdown')
+
+                # Channel.CloseOk arrives: the channel is no longer tracked or served.
+                on_close = raw_ch.add_on_close_callback.call_args[0][0]
+                with patch.object(ch._consumer_work_pool,
+                                  'shutdown') as shutdown:
+                    on_close(raw_ch, exceptions.ChannelClosedByClient(0, ''))
+                shutdown.assert_called_once_with(wait=False)
+                self.assertEqual(wrapper._channels, [])
 
     def test_a_wait_that_closes_a_cycle_raises(self):
         a, b, c = (types.SimpleNamespace(_ioloop_thread=None,
