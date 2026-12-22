@@ -1076,6 +1076,16 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.assertIs(self.conn._error, reason)
         self.conn._on_stream_terminated.assert_called_with(None)
 
+    def test_connection_lost_keeps_the_reason_when_the_teardown_is_not_clean(
+            self):
+        self.conn._on_stream_terminated = mock.Mock()
+        self.conn.connection_made(mock.Mock())
+        reason = ConnectionClosedByBroker(403, 'ACCESS_REFUSED')
+        self.conn._terminate_stream(reason)
+        self.conn.connection_lost(Failure(twisted_error.ConnectionLost()))
+        self.assertIs(self.conn._error, reason)
+        self.conn._on_stream_terminated.assert_called_with(None)
+
     def test_connection_lost_reports_a_peer_eof_during_a_graceful_close(self):
         # close() records ConnectionClosedByClient before CloseOk arrives, without disconnecting.
         self.conn._on_stream_terminated = mock.Mock()
