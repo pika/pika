@@ -243,11 +243,11 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
     :raises ValueError: if tables and arrays nest more than 32 deep, below this table.
     :raises TypeError: if a key is not `str` or `bytes`
     :raises pika.exceptions.AMQPError: if a key or value cannot be encoded, such as
-        `UnencodableStringError` for a lone surrogate, `ShortStringTooLong` for a key
-        over 255 bytes, `UnencodableIntegerError` (including `UnencodableLongError`)
-        for an integer outside its field-table type, `UnencodableFloatError`,
-        `UnencodableDecimalError`, `UnencodableTimestampError`, or
-        `UnsupportedAMQPFieldException` for a value with no AMQP field type
+        `UnencodableStringError` for a lone surrogate, `ShortStringTooLong` for a key over 255
+        bytes, `UnencodableIntegerError` (including `UnencodableLongError`) for an integer outside
+        its field-table type, `UnencodableFloatError`, `UnencodableDecimalError`,
+        `UnencodableTimestampError`, or `UnsupportedAMQPFieldException` for a value with no AMQP
+        field type
     """
     return _encode_table(pieces, table, 0)
 
@@ -280,12 +280,11 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
     :raises ValueError: if tables and arrays nest more than 32 deep, below this value.
     :raises TypeError: if a table key is not `str` or `bytes`
     :raises pika.exceptions.AMQPError: if the value cannot be encoded, such as
-        `UnencodableStringError` for a lone surrogate, `ShortStringTooLong` for a
-        table key over 255 bytes, `UnencodableIntegerError` (including
-        `UnencodableLongError`) for an integer outside its field-table type,
-        `UnencodableFloatError`, `UnencodableDecimalError`,
-        `UnencodableTimestampError`, or `UnsupportedAMQPFieldException` for a
-        value with no AMQP field type
+        `UnencodableStringError` for a lone surrogate, `ShortStringTooLong` for a table key over 255
+        bytes, `UnencodableIntegerError` (including `UnencodableLongError`) for an integer outside
+        its field-table type, `UnencodableFloatError`, `UnencodableDecimalError`,
+        `UnencodableTimestampError`, or `UnsupportedAMQPFieldException` for a value with no AMQP
+        field type
     """
     return _encode_value(pieces, value, 0)
 
