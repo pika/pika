@@ -46,6 +46,12 @@ LOGGER = logging.getLogger(__name__)
 _FRAME_OVERHEAD = spec.FRAME_HEADER_SIZE + spec.FRAME_END_SIZE
 
 
+def _is_tls_alert(error: BaseException) -> bool:
+    """Return whether *error* reports a TLS alert from the peer, such as a refused certificate."""
+    # The message, not `reason`: 3.7 leaves `reason` None for TLSV13_ALERT_CERTIFICATE_REQUIRED.
+    return isinstance(error, ssl.SSLError) and ' alert ' in str(error)
+
+
 class Parameters:
     """Base connection parameters class definition."""
 
@@ -2374,7 +2380,9 @@ class Connection(abc.ABC):
         cause = self._error.__cause__
         # Guess from the state only when the peer ended the stream (no cause, an OSError, or a
         # broker Close); a failure raised while handling a frame stays a StreamLostError (#1886).
-        peer_ended = cause is None or isinstance(cause, OSError)
+        # A TLS alert names its own cause; under TLS 1.3 it can arrive after the handshake (#1917).
+        peer_ended = cause is None or (isinstance(cause, OSError) and
+                                       not _is_tls_alert(cause))
         if (not self._opened and peer_ended and isinstance(
                 self._error,
             (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):

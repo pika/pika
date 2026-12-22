@@ -654,6 +654,22 @@ class ConnectionTests(unittest.TestCase):
                     conn_exc = self._stream_lost_before_open(state, cause)
                     self.assertIs(type(conn_exc), expected)
 
+    def test_a_tls_alert_before_open_is_not_reported_as_a_guess(self):
+        # The messages Python 3.14 and 3.7 give the alerts a TLS 1.3 broker sends after the
+        # handshake when it refuses a client certificate; 3.7 leaves `reason` None for the first.
+        for message in (
+                '[SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required',
+                '[SSL] tlsv13 alert certificate required',
+                '[SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca'):
+            cause = ssl.SSLError(1, message)
+            for state in (self.connection.CONNECTION_PROTOCOL,
+                          self.connection.CONNECTION_START,
+                          self.connection.CONNECTION_TUNE):
+                with self.subTest(message=message, state=state):
+                    conn_exc = self._stream_lost_before_open(state, cause)
+                    self.assertIs(type(conn_exc), exceptions.StreamLostError)
+                    self.assertIs(conn_exc.__cause__, cause)
+
     def test_a_broker_close_before_open_is_still_reported_as_a_guess(self):
         for state, reply_code, expected in (
             (self.connection.CONNECTION_START, 403,
