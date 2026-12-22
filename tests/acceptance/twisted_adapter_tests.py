@@ -525,11 +525,15 @@ class TwistedChannelTestCase(TestCase):
 
     @pytest.mark.timeout(5)
     def test_cancelled_basic_get_requeues_its_late_message(self):
-        for auto_ack, rejected in ((False, [mock.call(7, requeue=True)]), (True,
-                                                                           [])):
-            with self.subTest(auto_ack=auto_ack):
+        cases = [
+            (False, True, [mock.call(7, requeue=True)]),
+            (True, True, []),
+            (False, False, []),
+        ]
+        for auto_ack, is_open, rejected in cases:
+            with self.subTest(auto_ack=auto_ack, is_open=is_open):
                 self.pika_channel.reset_mock()
-                self.pika_channel.is_open = True
+                self.pika_channel.is_open = is_open
                 d = self.channel.basic_get(queue='testqueue', auto_ack=auto_ack)
                 d.cancel()
                 self.assertFailure(d, defer.CancelledError)
