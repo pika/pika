@@ -1403,15 +1403,11 @@ class Channel:
         def _get() -> None:
             try:
                 self._channel.add_on_close_callback(_on_chan_close)
-                self._channel.add_callback(
-                    _on_get_empty,
-                    replies=[spec.Basic.GetEmpty],
-                    one_shot=True,
-                )
                 self._channel.basic_get(
                     queue=queue,
                     callback=_on_get_ok,
                     auto_ack=auto_ack,
+                    empty_callback=_on_get_empty,
                 )
             except Exception as exc:
                 error[0] = exc
@@ -1425,11 +1421,7 @@ class Channel:
                     f'basic_get timed out after {timeout} seconds')
         finally:
             self._unregister_waiter(ready, error)
-            # A one-shot is only consumed if it fires, so the Basic.GetEmpty
-            # callback outlives every get that actually returned a message.
-            self._release_close_callback(
-                _on_chan_close, lambda: self._channel.remove_callback(
-                    _on_get_empty, [spec.Basic.GetEmpty]))
+            self._release_close_callback(_on_chan_close)
 
         if error[0] is not None:
             raise _reraisable(error[0], self._wrapper._closed_reason,
