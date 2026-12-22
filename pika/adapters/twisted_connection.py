@@ -155,8 +155,9 @@ class TwistedChannel:
                            reason: Exception | None) -> None:
         # enter the closed state
         self._closed = reason
-        # errback all pending calls
-        for d in self._calls:
+        # errback all pending calls; each errback removes itself from _calls
+        calls, self._calls = self._calls, set()
+        for d in calls:
             d.errback(self._closed)
         # errback all pending deliveries
         for d in self._deliveries.values():
@@ -267,7 +268,7 @@ class TwistedChannel:
 
             d: defer.Deferred = defer.Deferred()
             self._calls.add(d)
-            d.addCallback(self._clear_call, d)
+            d.addBoth(self._clear_call, d)
 
             def single_argument(*args) -> None:
                 """
@@ -469,6 +470,12 @@ class TwistedChannel:
 
         def on_consume_ok(frame) -> None:
             consumer_tag = frame.method.consumer_tag
+            if d.called:
+                # Cancelled before Basic.ConsumeOk; nothing holds `queue_obj`.
+                self._calls.discard(d)
+                if self._channel.is_open:
+                    self._channel.basic_cancel(consumer_tag)
+                return
             self._queue_name_to_consumer_tags.setdefault(
                 queue, set()).add(consumer_tag)
             self._consumers[consumer_tag] = queue_obj
@@ -1274,6 +1281,8 @@ class TwistedProtocolConnection(protocol.Protocol):
         manage the channel numbers. An invalid *channel_number*, or a channel beyond the negotiated
         `channel_max` count, raises from this call rather than failing the returned Deferred.
 
+        Cancelling the returned Deferred, or a timeout added with `addTimeout`, closes the channel.
+
         A closed channel's number may be reused from `TwistedChannel.on_closed` or an errback of a
         pending call failed by the channel's close, while the connection remains open.
 
@@ -1287,10 +1296,19 @@ class TwistedProtocolConnection(protocol.Protocol):
             without *channel_number*, the only free number within it belongs to a closed channel
             whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
         """
-        d: defer.Deferred[Any] = defer.Deferred()
-        self._impl.channel(channel_number, d.callback)
+
+        def cancel(_d: defer.Deferred[Any]) -> None:
+            if not (impl_channel.is_closing or impl_channel.is_closed):
+                impl_channel.close()
+
+        def on_open(opened: channel.Channel) -> None:
+            if not d.called:
+                d.callback(opened)
+
+        d: defer.Deferred[Any] = defer.Deferred(cancel)
+        impl_channel = self._impl.channel(channel_number, on_open)
         self._calls.add(d)
-        d.addCallback(self._clear_call, d)
+        d.addBoth(self._clear_call, d)
         return d.addCallback(TwistedChannel)
 
     @property
@@ -1370,9 +1388,9 @@ class TwistedProtocolConnection(protocol.Protocol):
         #
         # `d` is a separate name from the loop variable because `self.closed` is
         # optional while the pending calls are not.
-        for call in self._calls:
+        calls, self._calls = self._calls, set()
+        for call in calls:
             call.errback(exception)
-        self._calls = set()
 
         d, self.closed = self.closed, None
         if d:
