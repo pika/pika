@@ -274,22 +274,3 @@ class SelectConnectionConstructionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-class WakingOnCurrentThread(unittest.TestCase):
-    """`waking_on_current_thread` tells a signal handler's close it interrupted a wake (#1867)."""
-
-    def test_reports_only_the_thread_holding_the_wake_mutex(self):
-        poller = select_connection.SelectPoller(get_wait_seconds=lambda: 0,
-                                                process_timeouts=lambda: None)
-        self.addCleanup(poller.close)
-        self.assertFalse(poller.waking_on_current_thread())
-        seen_elsewhere = []
-        with poller._waking_mutex:
-            self.assertTrue(poller.waking_on_current_thread())
-            other = threading.Thread(target=lambda: seen_elsewhere.append(
-                poller.waking_on_current_thread()))
-            other.start()
-            other.join(timeout=5)
-        self.assertEqual(seen_elsewhere, [False])
-        self.assertFalse(poller.waking_on_current_thread())
