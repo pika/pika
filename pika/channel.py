@@ -588,6 +588,12 @@ class Channel:
         :param mandatory: The mandatory flag
         :raises TypeError: if *body* is not `bytes` or `str`, or a header key is not a string
         :raises ValueError: if the headers nest tables and arrays more than 32 deep.
+        :raises pika.exceptions.AMQPError: if a header key or value cannot be encoded,
+            such as `UnencodableStringError` for a lone surrogate,
+            `ShortStringTooLong`, `UnencodableIntegerError` (including
+            `UnencodableLongError`), `UnencodableFloatError`,
+            `UnencodableDecimalError`, `UnencodableTimestampError`, or
+            `UnsupportedAMQPFieldException`
         """
         self._raise_if_not_open()
         self._publish_marshaled(

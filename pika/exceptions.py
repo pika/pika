@@ -466,7 +466,11 @@ def _bounded_value(value: Any) -> str:
     except ValueError:
         # Under _pydecimal, str() of a Decimal with a huge exponent hits the same limit.
         return f'a {type(value).__name__} too large to print'
-    return text if len(text) <= 300 else f'{text[:300]}...'
+    if len(text) > 300:
+        text = f'{text[:300]}...'
+    # A lone surrogate in the value would make the error text itself
+    # unencodable; escape it so the error can always be logged.
+    return text.encode('utf-8', 'backslashreplace').decode('utf-8')
 
 
 class _UnencodableValueError(AMQPError):
@@ -507,6 +511,10 @@ class UnencodableLongError(UnencodableIntegerError):
     _DESCRIPTION = (
         'integer value has no AMQP field-table representation (outside signed 64-bit)'
     )
+
+
+class UnencodableStringError(_UnencodableValueError):
+    _DESCRIPTION = 'string value has no UTF-8 encoding (it contains a lone surrogate)'
 
 
 class UnencodableTimestampError(_UnencodableValueError):

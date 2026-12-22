@@ -180,11 +180,16 @@ def encode_short_string(pieces: list[bytes], value: str | bytes) -> int:
     :param value: String value to encode; bytes are encoded as-is, which is what
         `decode_short_string` yields for a payload that is not valid UTF-8
     :raises TypeError: if *value* is not `str` or `bytes`
+    :raises pika.exceptions.UnencodableStringError: if *value* contains a lone surrogate
+    :raises pika.exceptions.ShortStringTooLong: if *value* encodes to more than 255 bytes
     """
     if isinstance(value, bytes):
         encoded_value = value
     elif isinstance(value, str):
-        encoded_value = value.encode('UTF-8')
+        try:
+            encoded_value = value.encode('UTF-8')
+        except UnicodeEncodeError:
+            raise exceptions.UnencodableStringError(value) from None
     else:
         raise TypeError('AMQP short string must be str or bytes, not '
                         f'{type(value).__name__}')
@@ -236,6 +241,13 @@ def encode_table(pieces: list[bytes], table: dict[Any, Any] | None) -> int:
     :param table: The dict to encode. Keys are encoded as short strings, so a table round-tripped
         through `decode_table` may key on bytes
     :raises ValueError: if tables and arrays nest more than 32 deep, below this table.
+    :raises TypeError: if a key is not `str` or `bytes`
+    :raises pika.exceptions.AMQPError: if a key or value cannot be encoded, such as
+        `UnencodableStringError` for a lone surrogate, `ShortStringTooLong` for a key
+        over 255 bytes, `UnencodableIntegerError` (including `UnencodableLongError`)
+        for an integer outside its field-table type, `UnencodableFloatError`,
+        `UnencodableDecimalError`, `UnencodableTimestampError`, or
+        `UnsupportedAMQPFieldException` for a value with no AMQP field type
     """
     return _encode_table(pieces, table, 0)
 
@@ -266,6 +278,14 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
     :param pieces: Already encoded values
     :param value: The value to encode
     :raises ValueError: if tables and arrays nest more than 32 deep, below this value.
+    :raises TypeError: if a table key is not `str` or `bytes`
+    :raises pika.exceptions.AMQPError: if the value cannot be encoded, such as
+        `UnencodableStringError` for a lone surrogate, `ShortStringTooLong` for a
+        table key over 255 bytes, `UnencodableIntegerError` (including
+        `UnencodableLongError`) for an integer outside its field-table type,
+        `UnencodableFloatError`, `UnencodableDecimalError`,
+        `UnencodableTimestampError`, or `UnsupportedAMQPFieldException` for a
+        value with no AMQP field type
     """
     return _encode_value(pieces, value, 0)
 
@@ -273,7 +293,10 @@ def encode_value(pieces: list[bytes], value: Any) -> int:
 def _encode_value(pieces: list[bytes], value: Any, depth: int) -> int:
     """Encode a value enclosed by *depth* tables and arrays."""
     if isinstance(value, str):
-        value = value.encode('UTF-8')
+        try:
+            value = value.encode('UTF-8')
+        except UnicodeEncodeError:
+            raise exceptions.UnencodableStringError(value) from None
         pieces.append(_PACK_TAG_UINT.pack(b'S', len(value)))
         pieces.append(value)
         return 5 + len(value)
@@ -494,8 +517,10 @@ def _decode_value(encoded: bytes, offset: int, depth: int) -> tuple[Any, int]:
             # `ValueError`, unlike `datetime.fromtimestamp`). Raising would
             # escape the frame decoder, where the transport reports anything
             # unexpected as a lost stream and drops the connection, so fall
-            # back to the raw seconds. This loses the `timestamp` type: re-
-            # encoding the int yields a long-long ('l'), not a 'T'.
+            # back to the raw seconds. This loses the `timestamp` type:
+            # re-encoding the int yields a long-long ('l'), not a 'T', and at
+            # or above 2**63 it raises `UnencodableLongError`, since no
+            # field-table integer type holds it.
             value = seconds
         offset += 8
 
