@@ -1386,21 +1386,22 @@ class ChannelTests(unittest.TestCase):
                           'foo',
                           callback='callback')
 
-    @mock.patch('pika.spec.Exchange.Delete')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_exchange_delete_rpc_request(self, rpc, _unused):
+    def test_exchange_delete_rpc_request(self, rpc):
         self.obj._set_state(self.obj.OPEN)
         mock_callback = mock.Mock()
-        self.obj.exchange_delete('foo', callback=mock_callback)
-        rpc.assert_called_once_with(spec.Exchange.Delete(0, 'foo'),
-                                    mock_callback, [spec.Exchange.DeleteOk])
+        self.obj.exchange_delete('foo', if_unused=True, callback=mock_callback)
+        rpc.assert_called_once_with(
+            spec.Exchange.Delete(0, 'foo', if_unused=True, nowait=False),
+            mock_callback, [spec.Exchange.DeleteOk])
 
-    @mock.patch('pika.spec.Exchange.Delete')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_exchange_delete_rpc_request_nowait(self, rpc, _unused):
+    def test_exchange_delete_rpc_request_nowait(self, rpc):
         self.obj._set_state(self.obj.OPEN)
         self.obj.exchange_delete('foo', callback=None)
-        rpc.assert_called_once_with(spec.Exchange.Delete(0, 'foo'), None, [])
+        rpc.assert_called_once_with(
+            spec.Exchange.Delete(0, 'foo', if_unused=False, nowait=True), None,
+            [])
 
     def test_exchange_unbind_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError,
@@ -1415,23 +1416,25 @@ class ChannelTests(unittest.TestCase):
                           'baz',
                           callback='callback')
 
-    @mock.patch('pika.spec.Exchange.Unbind')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_exchange_unbind_rpc_request(self, rpc, _unused):
+    def test_exchange_unbind_rpc_request(self, rpc):
         self.obj._set_state(self.obj.OPEN)
         mock_callback = mock.Mock()
-        self.obj.exchange_unbind('foo', 'bar', 'baz', callback=mock_callback)
+        self.obj.exchange_unbind('foo',
+                                 'bar',
+                                 'baz',
+                                 arguments={'x': 1},
+                                 callback=mock_callback)
         rpc.assert_called_once_with(
-            spec.Exchange.Unbind(0, 'foo', 'bar', 'baz'), mock_callback,
-            [spec.Exchange.UnbindOk])
+            spec.Exchange.Unbind(0, 'foo', 'bar', 'baz', False, {'x': 1}),
+            mock_callback, [spec.Exchange.UnbindOk])
 
-    @mock.patch('pika.spec.Exchange.Unbind')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_exchange_unbind_rpc_request_nowait(self, rpc, _unused):
+    def test_exchange_unbind_rpc_request_nowait(self, rpc):
         self.obj._set_state(self.obj.OPEN)
         self.obj.exchange_unbind('foo', 'bar', 'baz', callback=None)
         rpc.assert_called_once_with(
-            spec.Exchange.Unbind(0, 'foo', 'bar', 'baz'), None, [])
+            spec.Exchange.Unbind(0, 'foo', 'bar', 'baz', True, None), None, [])
 
     def test_flow_raises_channel_wrong_state(self):
         self.assertRaises(exceptions.ChannelWrongStateError, self.obj.flow,
@@ -1622,14 +1625,18 @@ class ChannelTests(unittest.TestCase):
                           'baz',
                           callback='callback')
 
-    @mock.patch('pika.spec.Queue.Unbind')
     @mock.patch('pika.channel.Channel._rpc')
-    def test_queue_unbind_rpc_request(self, rpc, _unused):
+    def test_queue_unbind_rpc_request(self, rpc):
         self.obj._set_state(self.obj.OPEN)
         mock_callback = mock.Mock()
-        self.obj.queue_unbind('foo', 'bar', 'baz', callback=mock_callback)
-        rpc.assert_called_once_with(spec.Queue.Unbind(0, 'foo', 'bar', 'baz'),
-                                    mock_callback, [spec.Queue.UnbindOk])
+        self.obj.queue_unbind('foo',
+                              'bar',
+                              'baz',
+                              arguments={'x': 1},
+                              callback=mock_callback)
+        rpc.assert_called_once_with(
+            spec.Queue.Unbind(0, 'foo', 'bar', 'baz', {'x': 1}), mock_callback,
+            [spec.Queue.UnbindOk])
 
     def test_unbind_and_delete_raise_type_error_for_omitted_names(self):
         self.obj._set_state(self.obj.OPEN)
