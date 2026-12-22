@@ -1217,8 +1217,8 @@ class Channel:
         :raises TypeError: if *on_publish* is not callable and not ``None``.
         :raises ValueError: if *timeout* is negative or NaN.
         :raises TimeoutError: if *timeout* expires before there is room. The message is not sent,
-            so it can be published again, and the channel stays usable, as with the Java client's
-            Netty transport and its ``enqueuingTimeout``.
+            so it can be published again on the channel, as with the .NET client's cancellation
+            token.
         :raises Exception: if the connection is already closed, or whatever encoding the method,
             properties or body raises, such as `pika.exceptions.UnsupportedAMQPFieldException` for a
             header value with no field-table type. Both are raised here, before anything is
@@ -1232,7 +1232,10 @@ class Channel:
             raise ValueError(
                 f'timeout must be None or a non-negative number, got {timeout!r}'
             )
-        deadline = None if timeout is None else time.monotonic() + timeout
+        try:
+            deadline = None if timeout is None else time.monotonic() + timeout
+        except OverflowError:
+            deadline = None  # An integer too large for a float: no bound in practice.
 
         self._check_not_closed()
 

@@ -1497,6 +1497,12 @@ class ChannelTests(unittest.TestCase):
         ch.basic_publish('ex', 'rk', b'body', timeout=0)
         wrapper._schedule_unchecked.assert_called_once()
 
+    def test_basic_publish_accepts_an_integer_timeout_too_large_for_a_float(
+            self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=10**400)
+        wrapper._schedule_unchecked.assert_called_once()
+
     def test_basic_publish_refuses_a_negative_or_nan_timeout(self):
         ch, _raw_ch, wrapper = self._gated_channel()
         for bad in (-1, float('nan')):
