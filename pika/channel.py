@@ -728,6 +728,11 @@ class Channel:
             # to be called, which won't happen when it's already closed.
             self._raise_if_not_open()
 
+        close_method = spec.Channel.Close(reply_code, reply_text, 0, 0)
+        # Validate encoding before mutating state or cancelling consumers so an
+        # unencodable close reason leaves the channel open.
+        close_method.encode()
+
         # If channel is OPENING, we will transition it to CLOSING state,
         # causing the _on_openok method to suppress the OPEN state transition
         # and the on-channel-open-callback
@@ -748,8 +753,7 @@ class Channel:
         # ChannelWrongStateError exception from basic_cancel
         self._set_state(self.CLOSING)
 
-        self._rpc(spec.Channel.Close(reply_code, reply_text, 0, 0),
-                  self._on_closeok, [spec.Channel.CloseOk])
+        self._rpc(close_method, self._on_closeok, [spec.Channel.CloseOk])
 
     def confirm_delivery(
             self,
