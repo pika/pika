@@ -1476,6 +1476,40 @@ class ChannelTests(unittest.TestCase):
         self.assertFalse(publisher.is_alive())
         wrapper._schedule_unchecked.assert_called_once()
 
+    def test_basic_publish_timeout_raises_without_sending(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        started = time.monotonic()
+        with self.assertRaisesRegex(TimeoutError, 'not sent'):
+            ch.basic_publish('ex', 'rk', b'body', timeout=0.05)
+        self.assertLess(time.monotonic() - started, 1)
+        wrapper._schedule_unchecked.assert_not_called()
+        self.assertEqual(gate.pending(), (0, 0))
+        self.assertEqual(dict(gate._waiters), {})
+
+        gate.set_writing_paused(False)
+        ch.basic_publish('ex', 'rk', b'body', timeout=0.05)
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_timeout_does_not_bound_a_publish_with_room(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=0)
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_accepts_an_integer_timeout_too_large_for_a_float(
+            self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=10**400)
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_refuses_a_negative_or_nan_timeout(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        for bad in (-1, float('nan')):
+            with self.subTest(timeout=bad), self.assertRaises(ValueError):
+                ch.basic_publish('ex', 'rk', b'body', timeout=bad)
+        wrapper._schedule_unchecked.assert_not_called()
+
     def test_basic_publish_does_not_grow_close_reason_traceback(self):
         """
         Publishing into a closed connection must not accumulate frames on the shared close reason.

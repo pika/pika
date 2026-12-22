@@ -331,7 +331,8 @@ class _PublishGate:
               nbytes: int,
               wait: bool,
               owner: _PublishGate | None,
-              held: bool = True) -> bool:
+              held: bool = True,
+              deadline: float | None = None) -> bool:
         """
         Count a publish in, first waiting for room if *wait* is true.
 
@@ -344,8 +345,11 @@ class _PublishGate:
         :param held: False on another connection's IOLoop thread, which is counted in like any
             publisher but never waits, since waiting would stop that connection, and is refused
             only once this one is closed (#1880).
+        :param deadline: `time.monotonic()` value at which to stop waiting, or None to wait until
+            there is room or the gate closes.
         :returns: False if the publish must not be sent because the connection is closing or
             closed.
+        :raises TimeoutError: if *deadline* passes while waiting; the publish is not counted in.
         """
         if not wait:
             if self._state is _GateState.CLOSED:
@@ -366,7 +370,15 @@ class _PublishGate:
                 self._waiters[ident] += 1
                 try:
                     while self._must_wait(owner):
-                        self._cond.wait(self._RECHECK_INTERVAL)
+                        wait_for = self._RECHECK_INTERVAL
+                        if deadline is not None:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                raise TimeoutError(
+                                    'basic_publish timed out waiting for room '
+                                    'to send; the message was not sent')
+                            wait_for = min(wait_for, remaining)
+                        self._cond.wait(wait_for)
                 finally:
                     self._waiters[ident] -= 1
                     if not self._waiters[ident]:
@@ -1172,7 +1184,8 @@ class Channel:
                       body,
                       properties=None,
                       mandatory: bool = False,
-                      on_publish=None) -> None:
+                      on_publish=None,
+                      timeout: float | None = None) -> None:
         """
         Encode a publish and hand it to the IOLoop thread to send.
 
@@ -1180,9 +1193,9 @@ class Channel:
 
         Waits while the publishes accepted but not yet handed to the transport reach 256 KiB, or the
         socket is not taking more, as the RabbitMQ Java and .NET clients make a publisher wait
-        (#1859).  The wait has no time limit: it ends when there is room or the connection closes.
-        During a broker resource alarm only `blocked_connection_timeout`, which defaults to
-        ``None``, closes the connection.  It never waits on the IOLoop thread of any connection, nor
+        (#1859).  By default the wait has no time limit: it ends when there is room or the
+        connection closes, and during a broker resource alarm only `blocked_connection_timeout`,
+        which defaults to ``None``, closes the connection.  *timeout* bounds it.  It never waits on the IOLoop thread of any connection, nor
         on a callback thread while its own connection's IOLoop is blocked for room in one of its
         work queues.
 
@@ -1199,7 +1212,13 @@ class Channel:
             [`add_callback_threadsafe`][pika.adapters.thread_safe_connection.Connection.add_callback_threadsafe] callback). An exception raised by this
             callback is logged and suppressed rather than propagated, so it does not tear down the
             connection.
+        :param timeout: Seconds to wait for room to send, or ``None`` to wait until there is room
+            or the connection closes.
         :raises TypeError: if *on_publish* is not callable and not ``None``.
+        :raises ValueError: if *timeout* is negative or NaN.
+        :raises TimeoutError: if *timeout* expires before there is room. The message is not sent,
+            so it can be published again on the channel, as with the .NET client's cancellation
+            token.
         :raises Exception: if the connection is already closed, or whatever encoding the method,
             properties or body raises, such as `pika.exceptions.UnsupportedAMQPFieldException` for a
             header value with no field-table type. Both are raised here, before anything is
@@ -1209,6 +1228,14 @@ class Channel:
         """
         if on_publish is not None:
             validators.require_callback(on_publish, 'on_publish')
+        if timeout is not None and not timeout >= 0:
+            raise ValueError(
+                f'timeout must be None or a non-negative number, got {timeout!r}'
+            )
+        try:
+            deadline = None if timeout is None else time.monotonic() + timeout
+        except OverflowError:
+            deadline = None  # An integer too large for a float: no bound in practice.
 
         self._check_not_closed()
 
@@ -1223,7 +1250,8 @@ class Channel:
                           wait=threading.current_thread()
                           is not wrapper._ioloop_thread,
                           owner=_pool_owner_gate(),
-                          held=not _on_an_ioloop_thread()):
+                          held=not _on_an_ioloop_thread(),
+                          deadline=deadline):
             self._check_not_closed()
             raise ConnectionWrongStateError('connection is closing or closed')
 
