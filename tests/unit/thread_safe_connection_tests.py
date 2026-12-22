@@ -5698,6 +5698,49 @@ class InvalidTimeoutTests(_ConnectionHarness, unittest.TestCase):
         ch.close(timeout=float('nan'))
         self.assertNotEqual(wrapper.method_calls, [])
 
+    _make_channel = BlockingMethodTimeoutTests._make_channel
+    _run_immediate_rpc = BlockingRPCPassthroughTests._run_immediate_rpc
+
+    def _waits(self):
+        """Record every `Event.wait` timeout while the returned patch is active."""
+        waits = []
+
+        class RecordingEvent(threading.Event):
+
+            def wait(self, timeout=None):
+                waits.append(timeout)
+                return super().wait(timeout)
+
+        return waits, patch.object(threading, 'Event', RecordingEvent)
+
+    def test_a_timeout_past_timeout_max_waits_without_a_limit(self):
+        ch, raw_ch, _wrapper, _frame = self._run_immediate_rpc('queue_declare')
+        raw_ch.basic_get.side_effect = (lambda **kw: kw['callback']
+                                        (None, MagicMock(), None, b''))
+        raw_ch.is_closed = True
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda run: run()
+        mock_conn.channel.side_effect = (
+            lambda on_open_callback: on_open_callback(MagicMock()))
+        for name, call in (
+            ('queue_declare', lambda t: ch.queue_declare('q', timeout=t)),
+            ('basic_get', lambda t: ch.basic_get('q', timeout=t)),
+            ('Connection.channel', lambda t: conn.channel(timeout=t)),
+            ('Channel.close', lambda t: ch.close(timeout=t)),
+        ):
+            with self.subTest(name):
+                waits, recording = self._waits()
+                with recording:
+                    call(float('inf'))
+                self.assertEqual(waits, [None])
+
+    def test_connection_close_and_abort_with_a_nan_timeout_still_close(self):
+        for name in ('close', 'abort'):
+            with self.subTest(name):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                getattr(conn, name)(timeout=float('nan'))
+                mock_ioloop.add_callback_threadsafe.assert_called()
+
     def test_channel_methods_refuse_a_nan_timeout_before_sending(self):
         calls = {
             'queue_declare':

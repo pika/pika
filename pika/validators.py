@@ -81,6 +81,18 @@ def zero_or_greater(name: str, value: int) -> None:
         raise ValueError(errmsg)
 
 
+def not_nan(name: str, value: float | None) -> None:
+    """
+    Refuse a NaN number of seconds.
+
+    :param name: value name to use in error message
+    :param value: seconds, or ``None``
+    :raises: ValueError
+    """
+    if value is not None and is_nan(value):
+        raise ValueError(f'{name} must be a number of seconds or None, not NaN')
+
+
 def wait_timeout(name: str, value: float | None) -> float | None:
     """
     Return a timeout `threading.Event.wait` can take, refusing NaN before the caller sends anything.
@@ -91,8 +103,7 @@ def wait_timeout(name: str, value: float | None) -> float | None:
     :returns: *value*, or ``None`` for no limit
     :raises: ValueError
     """
+    not_nan(name, value)
     if value is None or value > threading.TIMEOUT_MAX:
         return None
-    if is_nan(value):
-        raise ValueError(f'{name} must be a number of seconds or None, not NaN')
     return value
