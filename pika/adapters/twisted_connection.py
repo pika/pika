@@ -155,10 +155,11 @@ class TwistedChannel:
                            reason: Exception | None) -> None:
         # enter the closed state
         self._closed = reason
-        # errback all pending calls; each errback removes itself from _calls
+        # errback all pending calls; an errback may cancel another, which then has fired
         calls, self._calls = self._calls, set()
         for d in calls:
-            d.errback(self._closed)
+            if not d.called:
+                d.errback(self._closed)
         # errback all pending deliveries
         for d in self._deliveries.values():
             d.errback(self._closed)
@@ -473,6 +474,7 @@ class TwistedChannel:
             if d.called:
                 # Cancelled before Basic.ConsumeOk; nothing holds `queue_obj`.
                 self._calls.discard(d)
+                abandoned.append(True)
                 if self._channel.is_open:
                     self._channel.basic_cancel(consumer_tag)
                 return
@@ -484,8 +486,16 @@ class TwistedChannel:
             self._calls.discard(d)
             d.callback((queue_obj, consumer_tag))
 
+        abandoned: list[bool] = []
+
         def on_message_callback(_channel, method, properties, body) -> None:
             """Add the ReceivedMessage to the queue, while replacing the channel implementation."""
+            if abandoned:
+                # Sent before the broker saw the Basic.Cancel.
+                if not auto_ack and self._channel.is_open:
+                    self._channel.basic_reject(method.delivery_tag,
+                                               requeue=True)
+                return
             queue_obj.put(
                 ReceivedMessage(
                     channel=self,
@@ -1281,7 +1291,8 @@ class TwistedProtocolConnection(protocol.Protocol):
         manage the channel numbers. An invalid *channel_number*, or a channel beyond the negotiated
         `channel_max` count, raises from this call rather than failing the returned Deferred.
 
-        Cancelling the returned Deferred, or a timeout added with `addTimeout`, closes the channel.
+        Cancelling the returned Deferred before it fires, or a timeout added with `addTimeout`,
+        closes the channel.
 
         A closed channel's number may be reused from `TwistedChannel.on_closed` or an errback of a
         pending call failed by the channel's close, while the connection remains open.
@@ -1390,7 +1401,9 @@ class TwistedProtocolConnection(protocol.Protocol):
         # optional while the pending calls are not.
         calls, self._calls = self._calls, set()
         for call in calls:
-            call.errback(exception)
+            # See TwistedChannel._on_channel_closed.
+            if not call.called:
+                call.errback(exception)
 
         d, self.closed = self.closed, None
         if d:
