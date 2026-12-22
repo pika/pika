@@ -442,6 +442,14 @@ class DataTests(unittest.TestCase):
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], value)
 
+    def test_encode_decimal_keeps_the_scale_it_carries(self):
+        value = decimal.Decimal('1.0000000000')
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], value)
+        pieces = []
+        data.encode_value(pieces, value.normalize())
+        self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x01')
+
     def test_encode_decimal_mantissa_out_of_range(self):
         value = decimal.Decimal('99999999999999999999.99')
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
