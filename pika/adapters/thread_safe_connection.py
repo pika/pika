@@ -2978,8 +2978,7 @@ class Connection:
         :param callback: Zero-argument callable.
         """
         if self._ioloop_crashed:
-            LOGGER.debug('Skipped %r queued before the IOLoop thread ended',
-                         callback)
+            LOGGER.debug('Skipped %r, queued for a crashed IOLoop', callback)
             return
         callback()
 
