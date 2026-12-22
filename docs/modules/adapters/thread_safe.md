@@ -44,6 +44,8 @@ The `on_message_callback` registered with `basic_consume` is dispatched on a per
 - Acknowledging and publishing (`basic_ack`, `basic_nack`, `basic_reject`, `basic_publish`) are safe to call from within the callback
 - `close()` is the one method that is not: see [What a close does to queued callbacks](#what-a-close-does-to-queued-callbacks)
 
+Four callbacks run on the IOLoop thread instead: `basic_publish`'s `on_publish`, `on_close_callback`, `on_open_error_callback`, and anything passed to `add_callback_threadsafe`. Do not block in them. A blocking call there that would wait for the calling IOLoop thread, on the same connection or through another connection whose IOLoop is waiting for this one, raises `RuntimeError` instead of deadlocking.
+
 ## What happens when your callback raises
 
 An exception out of a callback is logged at `ERROR` with its traceback, and the next message is delivered. Every exception is treated the same way, including `SystemExit` and `KeyboardInterrupt`: pika contains it so that one failing dispatch cannot cost the channel its worker thread and strand the messages queued behind it.

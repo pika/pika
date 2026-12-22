@@ -17,7 +17,7 @@ import unittest
 import uuid
 
 import pika
-from pika.adapters.thread_safe_connection import Channel, Connection
+from pika.adapters.thread_safe_connection import Channel, Connection, _ioloop_waits
 from pika.exceptions import AMQPConnectionError
 from tests.misc.forward_server import ForwardServer
 from tests.misc.test_utils import retry_assertion, safe_close
@@ -81,6 +81,45 @@ class TestNarrowHeaderTypesAreAcceptedByTheBroker(ThreadSafeTestCaseBase):
                 'l': pika.data.LongLong,
                 'f': float,
             })
+
+
+class TestBlockingCallsBetweenTwoIOLoopsDoNotDeadlock(ThreadSafeTestCaseBase):
+    """Each IOLoop makes a blocking call on the other's connection (#1882)."""
+
+    def test(self):
+        conn_a, conn_b = self._connect(), self._connect()
+        ch_a, ch_b = conn_a.channel(), conn_b.channel()
+        outcomes = {}
+        done = threading.Event()
+
+        def on_a():
+            deadline = time.monotonic() + 5
+            while (conn_b._ioloop_thread not in _ioloop_waits and
+                   time.monotonic() < deadline):
+                time.sleep(0.01)
+            try:
+                ch_b.queue_declare(self._unique_queue(),
+                                   exclusive=True,
+                                   timeout=5)
+                outcomes['a'] = None
+            except Exception as exc:
+                outcomes['a'] = exc
+
+        def on_b():
+            try:
+                ch_a.queue_declare(self._unique_queue(),
+                                   exclusive=True,
+                                   timeout=10)
+                outcomes['b'] = None
+            except Exception as exc:
+                outcomes['b'] = exc
+            done.set()
+
+        conn_a.add_callback_threadsafe(on_a)
+        conn_b.add_callback_threadsafe(on_b)
+        self.assertTrue(done.wait(timeout=20))
+        self.assertIsInstance(outcomes['a'], RuntimeError)
+        self.assertIsNone(outcomes['b'])
 
 
 class TestBasicLifecycle(ThreadSafeTestCaseBase):

@@ -6,6 +6,7 @@ import socket
 import threading
 import time
 import traceback
+import types
 import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
@@ -19,11 +20,13 @@ from pika.adapters.thread_safe_connection import (
     Connection,
     _BoundedWorkPool,
     _GateState,
+    _ioloop_waits,
     _pool_owner_gate,
     _PublishGate,
     _reraisable,
     _submit_or_terminate,
     _validate_shutdown_drain_timeout,
+    _waiting_for,
     _with_close_traceback,
 )
 from pika.channel import Channel as _AsyncChannel
@@ -5670,6 +5673,105 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             conn.channel(timeout=0.5)
         self.assertIs(ctx.exception, boom)
+
+
+def _on_ioloop_thread(func):
+    """Run *func* on a new thread marked as a `Connection` IOLoop thread; return what it raised."""
+    raised = []
+
+    def run():
+        threading.current_thread()._pika_ioloop = True
+        try:
+            func()
+        except BaseException as exc:
+            raised.append(exc)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+    assert not thread.is_alive(), 'the IOLoop-thread stand-in did not finish'
+    return raised[0] if raised else None
+
+
+class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
+    """A blocking call on an IOLoop thread that would wait for itself raises (#1882)."""
+
+    def _hold_wait(self, waiter, target):
+        """Have *waiter* (an IOLoop thread stub's connection) wait for *target* until cleanup."""
+        entered, release = threading.Event(), threading.Event()
+
+        def run():
+            waiter._ioloop_thread = threading.current_thread()
+            threading.current_thread()._pika_ioloop = True
+            with _waiting_for(target):
+                entered.set()
+                release.wait(timeout=10)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self.assertTrue(entered.wait(timeout=5))
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(release.set)
+
+    def test_a_blocking_rpc_on_its_own_ioloop_thread_raises_without_sending(
+            self):
+        ch, _raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+
+        def declare():
+            wrapper._ioloop_thread = threading.current_thread()
+            ch.queue_declare('q', timeout=None)
+
+        self.assertIsInstance(_on_ioloop_thread(declare), RuntimeError)
+        wrapper._schedule_unchecked.assert_not_called()
+
+    def test_a_wait_that_closes_a_cycle_raises(self):
+        a, b, c = (types.SimpleNamespace(_ioloop_thread=None) for _ in range(3))
+        self._hold_wait(a, b)
+        self._hold_wait(b, c)
+
+        def wait_for_a():
+            c._ioloop_thread = threading.current_thread()
+            with _waiting_for(a):
+                pass
+
+        self.assertIsInstance(_on_ioloop_thread(wait_for_a), RuntimeError)
+
+    def test_a_wait_that_closes_no_cycle_is_recorded_until_it_ends(self):
+        a, b, c = (types.SimpleNamespace(_ioloop_thread=None) for _ in range(3))
+        self._hold_wait(a, b)
+        recorded = []
+
+        def wait_for_a():
+            c._ioloop_thread = threading.current_thread()
+            with _waiting_for(a):
+                recorded.append(_ioloop_waits.get(c._ioloop_thread))
+
+        self.assertIsNone(_on_ioloop_thread(wait_for_a))
+        self.assertEqual(recorded, [a])
+        self.assertNotIn(c._ioloop_thread, _ioloop_waits)
+
+    def test_close_and_channel_refuse_a_wait_cycle(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        other = types.SimpleNamespace(_ioloop_thread=None)
+        _ioloop_waits[conn._ioloop_thread] = other
+        self.addCleanup(_ioloop_waits.pop, conn._ioloop_thread, None)
+        calls_before = mock_ioloop.add_callback_threadsafe.call_count
+
+        def as_other(method):
+
+            def run():
+                other._ioloop_thread = threading.current_thread()
+                method()
+
+            return run
+
+        for method in (conn.channel, conn.close):
+            with self.subTest(method=method.__name__):
+                self.assertIsInstance(_on_ioloop_thread(as_other(method)),
+                                      RuntimeError)
+        self.assertEqual(mock_ioloop.add_callback_threadsafe.call_count,
+                         calls_before)
+        self.assertTrue(conn.is_open)
 
 
 if __name__ == '__main__':

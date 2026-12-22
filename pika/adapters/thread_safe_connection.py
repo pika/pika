@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import enum
+import functools
 import itertools
 import logging
 import queue
@@ -24,7 +25,7 @@ import threading
 import time
 import weakref
 from threading import Event
-from typing import TYPE_CHECKING, Any, Callable, Iterator, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Iterator, TypeVar, cast
 
 if TYPE_CHECKING:
     from types import TracebackType
@@ -41,6 +42,7 @@ from pika.exceptions import AMQPConnectionError, ConnectionWrongStateError, Work
 LOGGER = logging.getLogger(__name__)
 
 _R = TypeVar('_R')
+_F = TypeVar('_F', bound=Callable[..., Any])
 
 DEFAULT_RPC_TIMEOUT = 10
 
@@ -455,6 +457,58 @@ class _PublishGate:
 def _on_an_ioloop_thread() -> bool:
     """True on the IOLoop thread of any `Connection`."""
     return getattr(threading.current_thread(), '_pika_ioloop', False)
+
+
+# The connection each IOLoop thread is blocked waiting for, under _ioloop_waits_lock (#1882).
+_ioloop_waits: dict[threading.Thread, Connection] = {}
+_ioloop_waits_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _waiting_for(connection: Connection) -> Iterator[None]:
+    """
+    Record, for the duration, that the calling IOLoop thread waits for *connection*'s IOLoop.
+
+    Does nothing on a thread that is not a `Connection`'s IOLoop thread.
+
+    :param connection: The connection whose IOLoop thread has to run for the wait to end.
+    :raises RuntimeError: if that IOLoop thread is the calling thread, or is itself waiting,
+        directly or through other connections, for the calling thread.
+    """
+    current = threading.current_thread()
+    if not getattr(current, '_pika_ioloop', False):
+        yield
+        return
+    with _ioloop_waits_lock:
+        target: Connection | None = connection
+        while target is not None:
+            if target._ioloop_thread is current:
+                raise RuntimeError(
+                    'a blocking call on a Connection IOLoop thread would deadlock: the IOLoop it '
+                    'waits for is waiting for this thread')
+            target = _ioloop_waits.get(target._ioloop_thread)
+        previous = _ioloop_waits.get(current)
+        _ioloop_waits[current] = connection
+    try:
+        yield
+    finally:
+        with _ioloop_waits_lock:
+            if previous is None:
+                del _ioloop_waits[current]
+            else:
+                _ioloop_waits[current] = previous
+
+
+def _refuses_a_wait_cycle(method: _F) -> _F:
+    """Wrap a blocking `Channel` or `Connection` method in `_waiting_for` its connection."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        connection = self if isinstance(self, Connection) else self._wrapper
+        with _waiting_for(connection):
+            return method(self, *args, **kwargs)
+
+    return cast(_F, wrapper)
 
 
 def _pool_owner_gate() -> _PublishGate | None:
@@ -1084,6 +1138,7 @@ class Channel:
 
         self._wrapper._schedule_unchecked(_remove)
 
+    @_refuses_a_wait_cycle
     def _blocking_rpc(self,
                       method_name: str,
                       send: Callable[[Callable[[_R], None]], object],
@@ -1358,6 +1413,7 @@ class Channel:
 
         return self._blocking_rpc('basic_qos', send, timeout)
 
+    @_refuses_a_wait_cycle
     def basic_get(
             self,
             queue,
@@ -2033,6 +2089,7 @@ class Channel:
 
         return self._blocking_rpc('exchange_delete', send, timeout)
 
+    @_refuses_a_wait_cycle
     def close(self,
               reply_code: int = 0,
               reply_text: str = 'Normal shutdown',
@@ -2580,6 +2637,7 @@ class Connection:
     # Public API
     # ------------------------------------------------------------------
 
+    @_refuses_a_wait_cycle
     def channel(self, timeout: float | None = DEFAULT_RPC_TIMEOUT) -> Channel:
         """
         Open a new channel and return a [`Channel`][pika.adapters.thread_safe_connection.Channel].
@@ -2717,7 +2775,11 @@ class Connection:
         with self._channel_waiters_lock:
             if self._closed_reason is not None:
                 return
+        self._close_and_wait(timeout)
 
+    @_refuses_a_wait_cycle
+    def _close_and_wait(self, timeout: float | None) -> None:
+        """Close from a thread other than the IOLoop's, as `close` describes."""
         is_pool_worker = self._is_pool_worker_thread()
         close_deadline = (None if timeout is None else time.monotonic() +
                           timeout)
