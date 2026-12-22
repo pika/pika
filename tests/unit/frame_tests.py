@@ -180,3 +180,24 @@ class FrameTests(unittest.TestCase):
     def test_decode_frame_invalid_frame_type(self):
         self.assertRaises(exceptions.InvalidFrameError, frame.decode_frame,
                           b'\x09\x00\x00\x00\x00\x00\x00\xce')
+
+    def test_decode_malformed_method_and_header_frames_raise_invalid_frame_error(
+            self):
+        cases = (
+            ('method_short', spec.FRAME_METHOD, b'\x00\x00'),
+            ('method_unknown_id', spec.FRAME_METHOD,
+             struct.pack('>I', 0xdeadbeef)),
+            ('method_truncated_body', spec.FRAME_METHOD,
+             struct.pack('>I', spec.Basic.Ack.INDEX) + b'\x00\x01'),
+            ('header_short', spec.FRAME_HEADER, b'\x00\x00\x00\x00'),
+            ('header_unknown_class', spec.FRAME_HEADER,
+             struct.pack('>HHQ', 9999, 0, 0)),
+            ('header_truncated_properties', spec.FRAME_HEADER,
+             struct.pack('>HHQ', spec.BasicProperties.INDEX, 0, 0) + b'\x10'),
+        )
+        for name, frame_type, payload in cases:
+            with self.subTest(case=name):
+                raw = (struct.pack('>BHI', frame_type, 1, len(payload)) +
+                       payload + bytes((spec.FRAME_END,)))
+                with self.assertRaises(exceptions.InvalidFrameError):
+                    frame.decode_frame(raw)
