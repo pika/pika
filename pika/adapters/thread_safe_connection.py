@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import enum
+import functools
 import itertools
 import logging
 import queue
@@ -2307,6 +2308,7 @@ class Connection:
         self._blocking_waiters: list[tuple[threading.Event,
                                            list[BaseException | None]]] = []
         self._channels: list[Channel] = []
+        self._ioloop_crashed = False
         self._publish_gate = _PublishGate(
             _AsyncTransportBase._WRITE_HIGH_WATER_BYTES)
         self._unsent_reported = False
@@ -2376,13 +2378,19 @@ class Connection:
                 if not self._connected_event.is_set():
                     self._connect_error = reason
                     self._connected_event.set()
+                self._ioloop_crashed = True
                 late = self._close_after_crash(reason)
                 if not isinstance(exc, Exception) or late is not None:
+                    if late is not None and not isinstance(exc, Exception):
+                        LOGGER.error(
+                            '%r while closing after %r was not re-raised', late,
+                            exc)
                     # Re-raising matters more than the cleanup.
                     self._clean_up_after_ioloop(contain=True)
-                    if late is not None and isinstance(exc, Exception):
-                        raise late from None
-                    raise
+                    if not isinstance(exc, Exception):
+                        raise
+                    assert late is not None
+                    raise late from None
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()
             self._clean_up_after_ioloop(contain=False)
@@ -2452,10 +2460,10 @@ class Connection:
         """
         Close the transport and run the close callbacks once the IOLoop died, as a lost stream does.
 
-        Runs on the IOLoop thread once `ioloop.start()` has raised. The callbacks still queued are
-        dropped, as closing the loop would drop them, and the loop runs once more to complete the
-        close; if it stops without closing the connection, that is logged. An `Exception` raised in
-        that run is logged; any other `BaseException` is returned.
+        Runs on the IOLoop thread once `ioloop.start()` has raised. The loop runs once more to
+        complete the close, running pika's queued work but skipping the application's (see
+        `_run_application_callback`); if it stops without closing the connection, that is logged. An
+        `Exception` raised in that run is logged; any other `BaseException` is returned.
 
         :param reason: The recorded close reason, passed to the channel and connection callbacks.
         :returns: The `BaseException` that ended the run, or `None`.
@@ -2464,11 +2472,8 @@ class Connection:
         try:
             if connection.is_closed:
                 return None
-            ioloop = connection.ioloop
-            # Each was queued for a connection that is gone, and one could raise or never return.
-            ioloop._callbacks.clear()
             connection._terminate_stream(reason)
-            ioloop.start()
+            connection.ioloop.start()
             if not connection.is_closed:
                 LOGGER.error('The IOLoop stopped before the connection closed '
                              'after its thread ended')
@@ -2960,7 +2965,23 @@ class Connection:
                 'add_callback_threadsafe() called from the IOLoop thread on a '
                 'closed connection; the callback may not run',
                 exc_info=True)
-        self._schedule_unchecked(callback)
+        self._schedule_unchecked(
+            functools.partial(self._run_application_callback, callback))
+
+    def _run_application_callback(self, callback) -> None:
+        """
+        Run an application callback from `add_callback_threadsafe`, unless the IOLoop crashed.
+
+        After a crash the loop runs once more to close the connection (#1875). A callback queued for
+        the dead connection is skipped then, since it could raise again or never return.
+
+        :param callback: Zero-argument callable.
+        """
+        if self._ioloop_crashed:
+            LOGGER.debug('Skipped %r queued before the IOLoop thread ended',
+                         callback)
+            return
+        callback()
 
     def _schedule_unchecked(self, callback) -> None:
         """
