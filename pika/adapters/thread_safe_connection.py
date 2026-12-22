@@ -2377,14 +2377,16 @@ class Connection:
                         evt.set()
                     self._blocking_waiters.clear()
                 self._publish_gate.close()
-                self._close_after_crash(reason)
                 # Wake __init__ if it crashed before the connection opened.
                 if not self._connected_event.is_set():
                     self._connect_error = reason
                     self._connected_event.set()
-                if not isinstance(exc, Exception):
-                    # Re-raising `exc` matters more than the cleanup.
+                late = self._close_after_crash(reason)
+                if not isinstance(exc, Exception) or late is not None:
+                    # Re-raising matters more than the cleanup.
                     self._clean_up_after_ioloop(contain=True)
+                    if late is not None and isinstance(exc, Exception):
+                        raise late from None
                     raise
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()
@@ -2437,7 +2439,8 @@ class Connection:
         # if a pool worker is mid-callback).
         self._connection.ioloop.stop()
         with self._channel_waiters_lock:
-            # A forced close may have recorded its reason first; that one stands (#1959).
+            # A forced close or a crash may have recorded its reason first; that one stands (#1959,
+            # #1875).
             if self._closed_reason is None:
                 self._record_closed_reason(reason)
             # A set event is a finished wait: its result or error stands (#1913).
@@ -2449,29 +2452,36 @@ class Connection:
         if self._user_on_close_callback:
             self._user_on_close_callback(_connection, reason)
 
-    def _close_after_crash(self, reason: Exception) -> None:
+    def _close_after_crash(self, reason: Exception) -> BaseException | None:
         """
         Close the transport and run the close callbacks once the IOLoop died, as a lost stream does.
 
-        Runs on the IOLoop thread once `ioloop.start()` has raised. The close completes through the
-        loop, so it is run again; anything raised there is logged rather than retried.
+        Runs on the IOLoop thread once `ioloop.start()` has raised. The callbacks still queued are
+        dropped, as closing the loop would drop them, and the loop runs once more to complete the
+        close; if it stops without closing the connection, that is logged. An `Exception` raised in
+        that run is logged; any other `BaseException` is returned.
 
         :param reason: The recorded close reason, passed to the channel and connection callbacks.
+        :returns: The `BaseException` that ended the run, or `None`.
         """
         connection = self._connection
         try:
             if connection.is_closed:
-                return
+                return None
+            ioloop = connection.ioloop
+            # Each was queued for a connection that is gone, and one could raise or never return.
+            ioloop._callbacks.clear()
             connection._terminate_stream(reason)
-            # A stop queued before the crash can end the first run early.
-            for _ in range(2):
-                if connection.is_closed:
-                    break
-                connection.ioloop.start()
-        except BaseException:
-            # The caller re-raises the exception that ended the first run.
+            ioloop.start()
+            if not connection.is_closed:
+                LOGGER.error('The IOLoop stopped before the connection closed '
+                             'after its thread ended')
+        except Exception:
             LOGGER.exception(
                 'Failed to close the connection after the IOLoop thread ended')
+        except BaseException as late:
+            return late
+        return None
 
     def _clean_up_after_ioloop(self, contain: bool) -> None:
         """
