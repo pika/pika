@@ -778,6 +778,18 @@ class Channel:
             an additional one. Only the most recently registered callback
             receives ``Basic.Ack``/``Basic.Nack`` notifications.
         """
+        self._select_confirms(ack_nack_callback, callback)
+
+    def _select_confirms(self,
+                         ack_nack_callback: _OnAckNackCallback,
+                         callback: _OnConfirmDeliveryCallback | None,
+                         on_sent: Callable[[], None] | None = None) -> None:
+        """
+        Do the work of `confirm_delivery`, calling *on_sent* once Confirm.Select is written.
+
+        The Select waits behind any synchronous RPC still awaiting its reply, while publishes do
+        not, so the broker numbers delivery tags from the publish after *on_sent* runs.
+        """
         if not callable(ack_nack_callback):
             # confirm_deliver requires a callback; it's meaningless
             # without a user callback to receive Basic.Ack/Basic.Nack notifications
@@ -808,7 +820,7 @@ class Channel:
         self._on_ack_nack_callback = ack_nack_callback
 
         self._rpc(spec.Confirm.Select(nowait), callback,
-                  [spec.Confirm.SelectOk] if not nowait else [])
+                  [spec.Confirm.SelectOk] if not nowait else [], on_sent)
 
     @property
     def consumer_tags(self) -> list[str]:
@@ -1645,14 +1657,13 @@ class Channel:
             else:
                 LOGGER.debug('Ignoring drained blocked method: %s', method)
 
-    def _rpc(
-        self,
-        method: amqp_object.Method,
-        callback: Callable[..., Any] | None = None,
-        acceptable_replies: Sequence[type[amqp_object.Method] |
-                                     tuple[type[amqp_object.Method],
-                                           dict[str, Any]]] | None = None
-    ) -> None:
+    def _rpc(self,
+             method: amqp_object.Method,
+             callback: Callable[..., Any] | None = None,
+             acceptable_replies: Sequence[type[amqp_object.Method] |
+                                          tuple[type[amqp_object.Method],
+                                                dict[str, Any]]] | None = None,
+             on_sent: Callable[[], None] | None = None) -> None:
         """
         Make a synchronous channel RPC call for a synchronous method frame.
 
@@ -1670,6 +1681,8 @@ class Channel:
         :param callback: The callback for the RPC response
         :param acceptable_replies: A (possibly empty) sequence of
             replies this RPC call expects or None
+        :param on_sent: Called once *method* is written, which for an enqueued request is when
+            `_on_synchronous_complete` sends it
         """
         assert method.synchronous, (
             f'Only synchronous-capable methods may be used with _rpc: {method!r}'
@@ -1698,7 +1711,8 @@ class Channel:
             LOGGER.debug(
                 'Already in blocking state, so enqueueing method %s; '
                 'acceptable_replies=%r', method, acceptable_replies)
-            self._blocked.append([method, callback, acceptable_replies])
+            self._blocked.append(
+                [method, callback, acceptable_replies, on_sent])
             return
 
         # Note: _send_method can throw exceptions if there are framing errors
@@ -1706,6 +1720,8 @@ class Channel:
         # from being set if an exception is thrown. This also prevents
         # acceptable_replies registering callbacks when exceptions are thrown
         self._send_method(method)
+        if on_sent is not None:
+            on_sent()
 
         # If acceptable replies are set, add callbacks
         if acceptable_replies:

@@ -2406,11 +2406,12 @@ class ConsumerWorkPoolTests(unittest.TestCase):
 
         def execute_and_fire(cb):
 
-            def fake_confirm(ack_nack_callback, callback):
+            def fake_confirm(ack_nack_callback, callback, on_sent):
+                on_sent()  # Confirm.Select is written
                 ack_nack_callback('ack-frame')  # fire user cb via wrapper
                 callback(ok_frame)
 
-            raw_ch.confirm_delivery.side_effect = fake_confirm
+            raw_ch._select_confirms.side_effect = fake_confirm
             cb()
 
         wrapper._schedule_unchecked.side_effect = execute_and_fire
@@ -2435,10 +2436,11 @@ class ConsumerWorkPoolTests(unittest.TestCase):
 
         def execute_and_fire(cb):
 
-            def fake_confirm(ack_nack_callback, callback):
+            def fake_confirm(ack_nack_callback, callback, on_sent):
+                on_sent()  # Confirm.Select is written
                 callback(ok_frame)
 
-            raw_ch.confirm_delivery.side_effect = fake_confirm
+            raw_ch._select_confirms.side_effect = fake_confirm
             cb()
 
         wrapper._schedule_unchecked.side_effect = execute_and_fire
@@ -2454,10 +2456,11 @@ class ConsumerWorkPoolTests(unittest.TestCase):
 
         def execute_and_fire(cb):
 
-            def fake_confirm(ack_nack_callback, callback):
+            def fake_confirm(ack_nack_callback, callback, on_sent):
+                on_sent()  # Confirm.Select is written
                 callback(ok_frame)
 
-            raw_ch.confirm_delivery.side_effect = fake_confirm
+            raw_ch._select_confirms.side_effect = fake_confirm
             cb()
 
         wrapper._schedule_unchecked.side_effect = execute_and_fire
@@ -2474,7 +2477,7 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         # Only one RPC should have been sent.  Count the frames handed to the
         # raw channel rather than the callbacks scheduled on the IOLoop: a
         # single RPC also schedules its own callback cleanup.
-        self.assertEqual(raw_ch.confirm_delivery.call_count, 1)
+        self.assertEqual(raw_ch._select_confirms.call_count, 1)
 
     def test_confirm_delivery_arms_the_counter_before_the_response(self):
         """
@@ -2489,11 +2492,12 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         pending_select_ok = []
         armed_during_round_trip = []
 
-        def fake_confirm(ack_nack_callback, callback):
+        def fake_confirm(ack_nack_callback, callback, on_sent):
+            on_sent()  # Confirm.Select is written
             # Confirm.Select is on the wire; SelectOk is still in flight.
             pending_select_ok.append(callback)
 
-        raw_ch.confirm_delivery.side_effect = fake_confirm
+        raw_ch._select_confirms.side_effect = fake_confirm
 
         def execute(cb):
             cb()
@@ -2507,6 +2511,24 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         ch.confirm_delivery(MagicMock())
         self.assertEqual(armed_during_round_trip, [0])
 
+    def test_confirm_delivery_arms_the_counter_only_when_select_is_written(
+            self):
+        # The raw channel can hold Confirm.Select behind another RPC while publishes go out (#1956).
+        ch, raw_ch, wrapper = self._make_channel()
+        written = []
+
+        def fake_confirm(ack_nack_callback, callback, on_sent):
+            written.append(on_sent)
+            callback('Confirm.SelectOk')
+
+        raw_ch._select_confirms.side_effect = fake_confirm
+        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+
+        ch.confirm_delivery(MagicMock())
+        self.assertIsNone(ch._next_publish_seq_no)
+        written[0]()
+        self.assertEqual(ch._next_publish_seq_no, 0)
+
     def test_confirm_delivery_holds_its_lock_across_the_rpc(self):
         """
         The guard is only meaningful if a second caller cannot pass it mid round trip.
@@ -2517,11 +2539,12 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         ch, raw_ch, wrapper = self._make_channel()
         locked_during_rpc = []
 
-        def fake_confirm(ack_nack_callback, callback):
+        def fake_confirm(ack_nack_callback, callback, on_sent):
+            on_sent()  # Confirm.Select is written
             locked_during_rpc.append(ch._confirm_lock.locked())
             callback('Confirm.SelectOk')
 
-        raw_ch.confirm_delivery.side_effect = fake_confirm
+        raw_ch._select_confirms.side_effect = fake_confirm
         wrapper._schedule_unchecked.side_effect = lambda cb: cb()
 
         ch.confirm_delivery(MagicMock())
@@ -2531,10 +2554,11 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         """A retry after a timeout must not reset a counter the broker never reset."""
         ch, raw_ch, wrapper = self._make_channel()
 
-        def fake_confirm(ack_nack_callback, callback):
+        def fake_confirm(ack_nack_callback, callback, on_sent):
+            on_sent()  # Confirm.Select is written
             callback('Confirm.SelectOk')
 
-        raw_ch.confirm_delivery.side_effect = fake_confirm
+        raw_ch._select_confirms.side_effect = fake_confirm
         wrapper._schedule_unchecked.side_effect = lambda cb: cb()
 
         ch.confirm_delivery(MagicMock())
@@ -2902,54 +2926,6 @@ class BlockingRPCErrorPathTests(unittest.TestCase):
         with self.assertRaises(Exception) as ctx:
             ch.queue_declare(queue='q', timeout=0.5)
         self.assertIs(ctx.exception, reason)
-
-    def test_on_sent_error_does_not_mask_delivered_response(self):
-        """An on_sent hook raising after channel_method already delivered its response must not turn
-        a successful RPC into a raised error.
-        """
-        ch, raw_ch, wrapper = self._make_channel()
-        ok = object()
-
-        def deliver(*_args, callback, **_kwargs):
-            callback(ok)  # broker response delivered synchronously
-
-        raw_ch.queue_declare.side_effect = deliver
-        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
-
-        def boom():
-            raise RuntimeError('hook failed after send')
-
-        result = ch._blocking_rpc(
-            'queue_declare',
-            lambda callback: raw_ch.queue_declare(queue='q', callback=callback),
-            0.5,
-            on_sent=boom)
-        self.assertIs(result, ok)
-
-    def test_on_sent_error_surfaces_when_response_outstanding(self):
-        """If on_sent raises before the response arrives, the error surfaces: the post-send state
-        the caller needed was not established.
-        """
-        ch, raw_ch, wrapper = self._make_channel()
-
-        def no_response(*_args, callback, **_kwargs):
-            pass  # broker has not responded yet
-
-        raw_ch.queue_declare.side_effect = no_response
-        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
-
-        boom = RuntimeError('hook failed before response')
-
-        def raise_boom():
-            raise boom
-
-        with self.assertRaises(RuntimeError) as ctx:
-            ch._blocking_rpc('queue_declare',
-                             lambda callback: raw_ch.queue_declare(
-                                 queue='q', callback=callback),
-                             0.5,
-                             on_sent=raise_boom)
-        self.assertIs(ctx.exception, boom)
 
 
 class BasicGetTests(unittest.TestCase):
@@ -3513,10 +3489,9 @@ class CallbackRegistrationFailureTests(unittest.TestCase):
         # Capture the wrapped callback by short-circuiting _blocking_rpc.
         captured = {}
 
-        def fake_blocking_rpc(method_name, send, timeout, **kwargs):
+        def fake_blocking_rpc(method_name, send, timeout):
             send(MagicMock())
-            captured['wrapped'] = raw_ch.confirm_delivery.call_args[1][
-                'ack_nack_callback']
+            captured['wrapped'] = raw_ch._select_confirms.call_args[0][0]
             return MagicMock()
 
         with patch.object(ch, '_blocking_rpc', side_effect=fake_blocking_rpc):
