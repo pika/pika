@@ -87,6 +87,16 @@ class CloseReasonTests(unittest.TestCase):
                                       reply_text='Normal shutdown',
                                       timeout=10)
 
+    def test_thread_safe_abort_replaces_an_unencodable_reply_code(self):
+        ch, _raw = self._thread_safe_channel(is_open=True,
+                                             is_closed=False,
+                                             is_closing=False)
+        with mock.patch.object(ch, 'close') as close:
+            ch.abort(reply_code=70000, reply_text=TOO_LONG)
+        close.assert_called_once_with(reply_code=0,
+                                      reply_text='Normal shutdown',
+                                      timeout=10)
+
 
 if __name__ == '__main__':
     unittest.main()
