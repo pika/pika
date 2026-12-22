@@ -54,17 +54,42 @@ class BasicGetEmptyCallbackTests(unittest.TestCase):
         first_empty.assert_not_called()
         second_empty.assert_called_once()
 
-    def test_refused_get_leaves_no_callback_for_a_reused_number(self):
-        on_empty = mock.Mock()
-        self.channel.close()
-        self.receive(spec.Channel.CloseOk())
-        with self.assertRaises(exceptions.ChannelWrongStateError):
-            self.channel.basic_get('q', mock.Mock(), empty_callback=on_empty)
-
-        replacement = self.open_channel()
-        replacement.basic_get('q', mock.Mock())
+    def test_refused_duplicate_get_keeps_the_pending_empty_callback(self):
+        pending, refused = mock.Mock(), mock.Mock()
+        self.channel.basic_get('q', mock.Mock(), empty_callback=pending)
+        with self.assertRaises(exceptions.DuplicateGetOkCallback):
+            self.channel.basic_get('q', mock.Mock(), empty_callback=refused)
         self.receive(spec.Basic.GetEmpty())
+        pending.assert_called_once()
+
+        self.channel.basic_get('q', mock.Mock())
+        self.receive(spec.Basic.GetEmpty())
+        pending.assert_called_once()
+        refused.assert_not_called()
+
+    def test_refused_get_on_an_opening_channel_leaves_nothing_behind(self):
+        channel = self.connection.channel(6)
+        on_empty = mock.Mock()
+        with self.assertRaises(exceptions.ChannelWrongStateError):
+            channel.basic_get('q', mock.Mock(), empty_callback=on_empty)
+        self.connection._process_frame(frame.Method(6, spec.Channel.OpenOk()))
+        channel.basic_get('q', mock.Mock())
+        self.connection._process_frame(frame.Method(6, spec.Basic.GetEmpty()))
         on_empty.assert_not_called()
+
+    def test_empty_callback_may_start_the_next_get(self):
+        second_empty = mock.Mock()
+
+        def first_empty(_frame):
+            self.channel.basic_get('q',
+                                   mock.Mock(),
+                                   empty_callback=second_empty)
+
+        self.channel.basic_get('q', mock.Mock(), empty_callback=first_empty)
+        self.receive(spec.Basic.GetEmpty())
+        second_empty.assert_not_called()
+        self.receive(spec.Basic.GetEmpty())
+        second_empty.assert_called_once()
 
     def test_empty_callback_must_be_callable(self):
         with self.assertRaisesRegex(TypeError, 'empty_callback'):

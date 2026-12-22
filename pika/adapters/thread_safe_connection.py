@@ -1059,7 +1059,7 @@ class Channel:
             except ValueError:
                 pass
 
-    def _release_close_callback(self, on_chan_close, *extra) -> None:
+    def _release_close_callback(self, on_chan_close) -> None:
         """
         Unregister the per-RPC channel callbacks now that the call has finished.
 
@@ -1074,13 +1074,10 @@ class Channel:
         and the IOLoop drains its callback queue in FIFO order, so the removal never runs first.
 
         :param on_chan_close: The close callback registered for this RPC.
-        :param extra: Zero-argument callables removing any other per-RPC callbacks.
         """
 
         def _remove() -> None:
             self._channel.remove_on_close_callback(on_chan_close)
-            for remove_one in extra:
-                remove_one()
 
         self._wrapper._schedule_unchecked(_remove)
 
