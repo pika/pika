@@ -508,13 +508,8 @@ class TwistedChannel:
         """
         Get a single message from the AMQP broker.
 
-        Will return If the queue is empty, it will return None.
-        If you want to
-        be notified of Basic.GetEmpty, use the Channel.add_callback method
-        adding your Basic.GetEmpty callback which should expect only one
-        parameter, frame. Due to implementation details, this cannot be called
-        a second time until the callback is executed.  For more information on
-        basic_get and its parameters, see:
+        The returned Deferred fires with None if the queue is empty. This cannot be called again
+        until the broker has answered. For more information on basic_get and its parameters, see:
 
         https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.get
 

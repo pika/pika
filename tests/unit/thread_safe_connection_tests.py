@@ -2990,17 +2990,9 @@ class BasicGetTests(unittest.TestCase):
 
     def test_basic_get_returns_none_tuple_on_empty(self):
         ch, raw_ch, wrapper = self._make_channel()
-        captured_empty_cb = {}
 
-        def capture_empty(empty_cb, replies, one_shot):
-            captured_empty_cb['cb'] = empty_cb
-
-        raw_ch.add_callback.side_effect = capture_empty
-
-        # basic_get registers callbacks but Basic.GetEmpty fires instead of
-        # the GetOk callback.
-        def fire_empty(*_args, **_kwargs):
-            captured_empty_cb['cb']('empty-frame')
+        def fire_empty(*_args, **kwargs):
+            kwargs['empty_callback']('empty-frame')
 
         raw_ch.basic_get.side_effect = fire_empty
         wrapper._schedule_unchecked.side_effect = lambda cb: cb()
@@ -3094,13 +3086,8 @@ class PerRPCCallbackReleaseTests(unittest.TestCase):
         registered = raw_ch.add_on_close_callback.call_args[0][0]
         raw_ch.remove_on_close_callback.assert_called_once_with(registered)
 
-    def test_basic_get_removes_both_of_its_callbacks(self):
-        """
-        basic_get must drop its close callback and its Basic.GetEmpty one-shot.
-
-        A one-shot is only consumed if it fires, so a get that returns a message leaves its
-        Basic.GetEmpty callback registered unless it is removed explicitly.
-        """
+    def test_basic_get_removes_its_close_callback_and_adds_no_other(self):
+        """basic_get passes its Basic.GetEmpty callback to the raw call, so nothing else is left."""
         ch, raw_ch, wrapper = self._make_channel()
 
         def fire_get_ok(*_args, **kwargs):
@@ -3114,9 +3101,7 @@ class PerRPCCallbackReleaseTests(unittest.TestCase):
         registered_close = raw_ch.add_on_close_callback.call_args[0][0]
         raw_ch.remove_on_close_callback.assert_called_once_with(
             registered_close)
-        registered_empty = raw_ch.add_callback.call_args[0][0]
-        raw_ch.remove_callback.assert_called_once_with(registered_empty,
-                                                       [spec.Basic.GetEmpty])
+        raw_ch.add_callback.assert_not_called()
 
     def test_release_is_scheduled_rather_than_run_inline(self):
         """Removal must go through the IOLoop, which owns the channel's callback stack."""

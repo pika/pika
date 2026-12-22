@@ -33,6 +33,7 @@ _OnConfirmDeliveryCallback = Callable[[frame.Method[spec.Confirm.SelectOk]],
 _OnBasicConsumeCallback = Callable[[frame.Method[spec.Basic.ConsumeOk]], None]
 _OnBasicGetCallback = Callable[
     ['Channel', spec.Basic.GetOk, spec.BasicProperties, bytes], None]
+_OnBasicGetEmptyCallback = Callable[[frame.Method[spec.Basic.GetEmpty]], None]
 _OnBasicRecoverCallback = Callable[[frame.Method[spec.Basic.RecoverOk]], None]
 _OnBasicQosCallback = Callable[[frame.Method[spec.Basic.QosOk]], None]
 _OnBasicCancelCallback = Callable[[frame.Method[spec.Basic.CancelOk]], None]
@@ -123,6 +124,7 @@ class Channel:
         self._auto_ack_consumers: set[str] = set()
         self._on_flowok_callback: Callable[..., Any] | None = None
         self._on_getok_callback: Callable[..., Any] | None = None
+        self._on_getempty_callback: _OnBasicGetEmptyCallback | None = None
         self._on_ack_nack_callback: _OnAckNackCallback | None = None
         self._on_openok_callback: Callable[..., Any] | None = on_open_callback
         self._state: int = self.CLOSED
@@ -501,18 +503,18 @@ class Channel:
         """
         return f'ctag{self.channel_number}.{uuid.uuid4().hex}'
 
-    def basic_get(self,
-                  queue: str,
-                  callback: _OnBasicGetCallback,
-                  auto_ack: bool = False) -> None:
+    def basic_get(
+            self,
+            queue: str,
+            callback: _OnBasicGetCallback,
+            auto_ack: bool = False,
+            empty_callback: _OnBasicGetEmptyCallback | None = None) -> None:
         """
         Get a single message from the AMQP broker.
 
-        If you want to be notified of Basic.GetEmpty, use the Channel.add_callback method
-        adding your Basic.GetEmpty callback which should expect only one
-        parameter, frame. Due to implementation details, this cannot be called
-        a second time until the callback is executed.  For more information on
-        basic_get and its parameters, see:
+        *callback* runs with the message, or *empty_callback*, if given, when the queue is empty. This
+        cannot be called again until the broker has answered. For more information on basic_get and
+        its parameters, see:
 
         https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.get
 
@@ -529,16 +531,21 @@ class Channel:
             - properties: pika.spec.BasicProperties
             - body: bytes
         :param auto_ack: Tell the broker to not expect a reply
+        :param empty_callback: Called with the Basic.GetEmpty method frame if the queue is empty.
+            Prefer it to a Basic.GetEmpty callback added with `add_callback`, which stays
+            registered if this call raises and can fire for a later get.
         :raises ValueError:
-        :raises ChannelWrongStateError: if the channel is not open. A Basic.GetEmpty callback
-            added beforehand stays registered.
+        :raises ChannelWrongStateError: if the channel is not open.
         """
         validators.require_string(queue, 'queue')
         validators.require_callback(callback)
+        if empty_callback is not None:
+            validators.require_callback(empty_callback, 'empty_callback')
         self._raise_if_not_open()
         if self._on_getok_callback is not None:
             raise exceptions.DuplicateGetOkCallback()
         self._on_getok_callback = callback
+        self._on_getempty_callback = empty_callback
 
         # TODO Strangely, not using _rpc for the synchronous Basic.Get. Would
         # need to extend _rpc to handle Basic.GetOk method, header, and body
@@ -1532,13 +1539,16 @@ class Channel:
 
     def _on_getempty(self, method_frame: frame.Method) -> None:
         """
-        When we receive an empty reply do nothing but log it.
+        End the pending get and run its *empty_callback*, if any.
 
         :param method_frame: The method frame received
         """
         LOGGER.debug('Received Basic.GetEmpty: %r', method_frame)
-        if self._on_getok_callback is not None:
-            self._on_getok_callback = None
+        self._on_getok_callback = None
+        empty_callback, self._on_getempty_callback = (
+            self._on_getempty_callback, None)
+        if empty_callback is not None:
+            empty_callback(method_frame)
 
     def _on_getok(self, method_frame: frame.Method, header_frame: frame.Header,
                   body: bytes) -> None:
@@ -1554,6 +1564,7 @@ class Channel:
         if self._on_getok_callback is not None:
             callback = self._on_getok_callback
             self._on_getok_callback = None
+            self._on_getempty_callback = None
             callback(self, method_frame.method, header_frame.properties, body)
         else:
             LOGGER.error('Basic.GetOk received with no active callback')
