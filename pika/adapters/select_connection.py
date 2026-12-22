@@ -699,6 +699,11 @@ class _PollerBase(abc.ABC):
             if acquired:
                 self._waking_mutex.release()
 
+    def waking_on_current_thread(self) -> bool:
+        """True while the calling thread holds the wake mutex, inside `wake_threadsafe`."""
+        return bool(
+            self._waking_mutex._is_owned())  # type: ignore[attr-defined]
+
     def wake_threadsafe(self) -> None:
         """
         Wake up the poller as soon as possible.

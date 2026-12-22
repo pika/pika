@@ -452,6 +452,39 @@ class _PublishGate:
                 self._pending_bytes())
 
 
+class _SectionLock:
+    """
+    A non-reentrant lock that knows whether the calling thread is inside it.
+
+    A signal handler runs on the thread it interrupted, so a call from one can find its own thread
+    already inside the section, where acquiring the lock again would deadlock (#1867).
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._local = threading.local()
+
+    def entered(self) -> bool:
+        """True from just before this thread acquires the lock until just after it releases it."""
+        return getattr(self._local, 'inside', False)
+
+    def __enter__(self) -> None:
+        if self.entered():
+            raise RuntimeError(
+                'pika.Connection was called from a signal handler that interrupted this thread '
+                'inside pika; only Connection.close() may be called there')
+        self._local.inside = True
+        try:
+            self._lock.acquire()
+        except BaseException:
+            self._local.inside = False
+            raise
+
+    def __exit__(self, *_exc_info) -> None:
+        self._lock.release()
+        self._local.inside = False
+
+
 def _on_an_ioloop_thread() -> bool:
     """True on the IOLoop thread of any `Connection`."""
     return getattr(threading.current_thread(), '_pika_ioloop', False)
@@ -2298,7 +2331,8 @@ class Connection:
 
         self._instance_id = next(self._instance_counter)
 
-        self._channel_waiters_lock = threading.Lock()
+        self._channel_waiters_lock = _SectionLock()
+        self._close_local = threading.local()
         self._closed_reason: BaseException | None = None
         # The traceback _closed_reason carried when it was recorded.  Raising
         # the shared instance appends frames to it permanently, so every raise
@@ -2538,6 +2572,20 @@ class Connection:
                 'Connection %s event work pool did not finish its queued '
                 'callbacks before the close', self._instance_id)
 
+    def _interrupted_inside_pika(self) -> bool:
+        """
+        True if the calling thread is inside a section this connection's other threads wait on.
+
+        Only a signal handler can call [`close`][pika.adapters.thread_safe_connection.Connection.close] from there: the IOLoop thread and pool workers need
+        ``_channel_waiters_lock`` and the poller's wake mutex, so waiting for them would deadlock
+        or wait out the whole budget (#1867).
+        """
+        if self._channel_waiters_lock.entered():
+            return True
+        poller = getattr(self._connection.ioloop, '_poller', None)
+        return getattr(poller, 'waking_on_current_thread',
+                       lambda: False)() is True
+
     def _is_pool_worker_thread(self) -> bool:
         """
         True if the calling thread is one of this connection's pool worker threads.
@@ -2704,6 +2752,16 @@ class Connection:
             is enforced asynchronously without blocking the worker, and the queued callbacks are not
             run first, since a worker cannot wait for its own queue.
         """
+        if getattr(self._close_local, 'active', False):
+            return  # A signal handler interrupted a close on this thread, which carries on.
+        self._close_local.active = True
+        try:
+            self._close(timeout)
+        finally:
+            self._close_local.active = False
+
+    def _close(self, timeout: float | None) -> None:
+        """Close as `close` describes, once per thread at a time."""
         if threading.current_thread() is self._ioloop_thread:
             # The IOLoop cannot wait for the publishers it would have to drain.
             self._publish_gate.start_closing()
@@ -2714,11 +2772,17 @@ class Connection:
                 LOGGER.debug('connection.close() raised from IOLoop thread',
                              exc_info=True)
             return
-        with self._channel_waiters_lock:
+        interrupted = self._interrupted_inside_pika()
+        if interrupted:
             if self._closed_reason is not None:
                 return
+        else:
+            with self._channel_waiters_lock:
+                if self._closed_reason is not None:
+                    return
 
-        is_pool_worker = self._is_pool_worker_thread()
+        # A close that interrupted pika on this thread cannot wait for what that thread holds.
+        is_pool_worker = interrupted or self._is_pool_worker_thread()
         close_deadline = (None if timeout is None else time.monotonic() +
                           timeout)
         # Separate from close_deadline: this one arms the IOLoop timer that is

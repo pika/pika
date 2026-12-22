@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import os
+import signal
 import socket
 import threading
 import time
@@ -22,6 +24,7 @@ from pika.adapters.thread_safe_connection import (
     _pool_owner_gate,
     _PublishGate,
     _reraisable,
+    _SectionLock,
     _submit_or_terminate,
     _validate_shutdown_drain_timeout,
     _with_close_traceback,
@@ -5670,6 +5673,119 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             conn.channel(timeout=0.5)
         self.assertIs(ctx.exception, boom)
+
+
+class SectionLockTests(unittest.TestCase):
+
+    def test_reentry_on_the_same_thread_raises_instead_of_deadlocking(self):
+        lock = _SectionLock()
+        with lock:
+            with self.assertRaises(RuntimeError), lock:
+                pass
+            self.assertTrue(lock.entered())
+        self.assertFalse(lock.entered())
+        with lock:
+            pass
+
+    def test_another_thread_waits_rather_than_raises(self):
+        lock = _SectionLock()
+        entered = []
+        with lock:
+            other = threading.Thread(target=lambda: entered.append(
+                (lock.entered(), lock.__enter__(), lock.__exit__())))
+            other.start()
+            other.join(timeout=0.2)
+            self.assertTrue(other.is_alive())
+        other.join(timeout=5)
+        self.assertEqual(entered, [(False, None, None)])
+
+
+class CloseFromASignalHandlerTests(_ConnectionHarness, unittest.TestCase):
+    """
+    A signal handler's `close()` runs on the thread it interrupted (#1867).
+
+    Calling `close()` from inside the section is what the handler does, without a real signal.
+    """
+
+    def _assert_close_returns_without_waiting(self, conn, mock_ioloop):
+        calls_before = mock_ioloop.add_callback_threadsafe.call_count
+        with patch.object(conn, '_quiesce_all_pools') as quiesce:
+            started = time.monotonic()
+            conn.close(timeout=None)
+        self.assertLess(time.monotonic() - started, 1)
+        quiesce.assert_not_called()
+        self.assertEqual(mock_ioloop.add_callback_threadsafe.call_count,
+                         calls_before + 1)
+
+    def test_close_inside_channel_waiters_lock_does_not_wait(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        with conn._channel_waiters_lock:
+            self._assert_close_returns_without_waiting(conn, mock_ioloop)
+
+    def test_close_inside_a_wake_does_not_wait(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        mock_ioloop._poller.waking_on_current_thread.return_value = True
+        self._assert_close_returns_without_waiting(conn, mock_ioloop)
+
+    def test_close_inside_channel_waiters_lock_of_a_closed_connection_returns(
+            self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._closed_reason = exceptions.ConnectionClosedByBroker(320, 'bye')
+        self.addCleanup(setattr, conn, '_closed_reason', None)
+        calls_before = mock_ioloop.add_callback_threadsafe.call_count
+        with conn._channel_waiters_lock:
+            conn.close(timeout=None)
+        self.assertEqual(mock_ioloop.add_callback_threadsafe.call_count,
+                         calls_before)
+
+    @unittest.skipUnless(
+        hasattr(signal, 'SIGUSR1') and
+        threading.current_thread() is threading.main_thread(),
+        'needs SIGUSR1 delivered to the main thread')
+    def test_close_from_a_real_signal_handler_inside_the_section(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        calls_before = mock_ioloop.add_callback_threadsafe.call_count
+        closed = []
+
+        def handler(_signum, _frame):
+            conn.close(timeout=None)
+            closed.append(True)
+
+        previous = signal.signal(signal.SIGUSR1, handler)
+        self.addCleanup(signal.signal, signal.SIGUSR1, previous)
+        with conn._channel_waiters_lock:
+            os.kill(os.getpid(), signal.SIGUSR1)
+            # The handler runs between bytecodes; this loop gives it some.
+            deadline = time.monotonic() + 5
+            while not closed and time.monotonic() < deadline:
+                pass
+        self.assertEqual(closed, [True])
+        self.assertEqual(mock_ioloop.add_callback_threadsafe.call_count,
+                         calls_before + 1)
+
+    def test_close_inside_a_close_on_the_same_thread_returns(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        inner = []
+        original = conn._close
+
+        def close_reentering(timeout):
+            started = time.monotonic()
+            conn.close(timeout=None)
+            inner.append(time.monotonic() - started)
+            original(timeout)
+
+        with patch.object(conn, '_close',
+                          side_effect=close_reentering) as outer:
+            conn.close(timeout=1)
+        outer.assert_called_once()
+        self.assertEqual(len(inner), 1)
+        self.assertLess(inner[0], 1)
+
+    def test_another_method_inside_the_section_raises(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        with conn._channel_waiters_lock, self.assertRaisesRegex(
+                RuntimeError, 'signal handler'):
+            conn.channel(timeout=1)
 
 
 if __name__ == '__main__':
