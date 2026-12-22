@@ -1551,6 +1551,8 @@ class Connection(abc.ABC):
         :param reply_code: The code number for the close
         :param reply_text: The text reason for the close
         :raises pika.exceptions.ConnectionWrongStateError: if connection is closed or closing.
+        :raises pika.exceptions.ShortStringTooLong: if the connection is open and *reply_text*
+            encodes to more than 255 bytes; the connection and its channels stay open.
         """
         if self.is_closing or self.is_closed:
             msg = (
@@ -1561,6 +1563,10 @@ class Connection(abc.ABC):
             raise exceptions.ConnectionWrongStateError(msg)
 
         # NOTE The connection is either in opening or open state
+
+        if self._opened:
+            # See Channel.close. An opening connection sends no Close, so any reason will do.
+            spec.Connection.Close(reply_code, reply_text, 0, 0).encode()
 
         # Initiate graceful closing of channels that are OPEN or OPENING
         if self._channels:

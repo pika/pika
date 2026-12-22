@@ -2064,7 +2064,12 @@ class Channel:
             regardless. Defaults to 10 seconds. Pass ``None`` to wait indefinitely.
         :raises Exception: if the connection is closed or the channel is closed by the broker rather
             than by this client.
+        :raises ShortStringTooLong: if the channel is open and *reply_text* encodes to more than 255
+            bytes, before any consumer is cancelled.
         """
+        if not (self._channel.is_closed or self._channel.is_closing):
+            # Refuse a bad reason before the quiesce cancels the consumers (#1971).
+            spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
         deadline = None if timeout is None else time.monotonic() + timeout
         # Registered before the quiesce below, so a connection that is already
         # gone raises here rather than after a pointless cancel-and-drain, and
@@ -2141,6 +2146,9 @@ class Channel:
         Equivalent to [`close`][pika.adapters.thread_safe_connection.Channel.close] but never raises.  Useful in error-recovery paths where the
         channel may already be in a bad state and the caller only wants a best-effort shutdown.
 
+        A reply code or text that cannot be encoded is replaced by the default, so the channel still
+        closes.
+
         Safe to call from any thread.
 
         :param reply_code: Close reason code to send to the broker.
@@ -2148,6 +2156,16 @@ class Channel:
         :param timeout: Seconds to wait for Channel.CloseOk before treating the channel as closed
             regardless. Defaults to 10 seconds. Pass ``None`` to wait indefinitely.
         """
+        try:
+            spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
+        except Exception:
+            LOGGER.debug('channel abort() replaced a reason it cannot send',
+                         exc_info=True)
+            reply_text = 'Normal shutdown'
+            try:
+                spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
+            except Exception:
+                reply_code = 0
         try:
             self.close(reply_code=reply_code,
                        reply_text=reply_text,

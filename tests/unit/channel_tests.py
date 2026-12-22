@@ -1187,6 +1187,48 @@ class ChannelTests(unittest.TestCase):
             basic_cancel.assert_any_call(consumer_tag='abc')
             basic_cancel.assert_any_call(consumer_tag='def')
 
+    def test_close_with_unencodable_reply_text_leaves_channel_open(self):
+        self.obj._set_state(self.obj.OPEN)
+        self.obj._consumers['abc'] = None
+        with mock.patch.object(self.obj, 'basic_cancel') as basic_cancel:
+            with self.assertRaises(exceptions.ShortStringTooLong):
+                self.obj.close(reply_text='x' * 256)
+            basic_cancel.assert_not_called()
+
+        self.assertTrue(self.obj.is_open)
+        self.assertIsNone(self.obj._closing_reason)
+        self.assertIn('abc', self.obj._consumers)
+        self.assertNotIn('abc', self.obj._cancelled)
+
+        self.obj.close()
+        self.assertTrue(self.obj.is_closing)
+
+    def test_close_with_unencodable_reply_text_while_blocking_leaves_channel_open(
+            self):
+        self.obj._set_state(self.obj.OPEN)
+        self.obj._blocking = spec.Queue.Declare('q')
+        with self.assertRaises(exceptions.ShortStringTooLong):
+            self.obj.close(reply_text='x' * 256)
+
+        self.assertTrue(self.obj.is_open)
+        self.assertIsNone(self.obj._closing_reason)
+        self.assertEqual(len(self.obj._blocked), 0)
+
+        self.obj.close()
+        self.assertTrue(self.obj.is_closing)
+        self.assertEqual(len(self.obj._blocked), 1)
+        self.assertIsInstance(self.obj._blocked[0][0], spec.Channel.Close)
+
+    def test_close_in_opening_state_with_unencodable_reply_text_stays_opening(
+            self):
+        self.obj._set_state(self.obj.OPENING)
+        with self.assertRaises(exceptions.ShortStringTooLong):
+            self.obj.close(reply_text='x' * 256)
+
+        self.assertTrue(self.obj.is_opening)
+        self.assertFalse(self.obj.is_closing)
+        self.assertIsNone(self.obj._closing_reason)
+
     def test_confirm_delivery_with_bad_callback_raises_type_error(self):
         self.assertRaises(TypeError, self.obj.confirm_delivery, 'bad-callback')
 

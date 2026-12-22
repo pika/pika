@@ -722,11 +722,18 @@ class Channel:
         :param reply_code: The reason code to send to broker
         :param reply_text: The reason text to send to broker
         :raises ChannelWrongStateError: if channel is closed or closing
+        :raises ShortStringTooLong: if *reply_text* encodes to more than 255 bytes; the channel's
+            state is unchanged.
         """
         if self.is_closed or self.is_closing:
             # Whoever is calling `close` might expect the on-channel-close-cb
             # to be called, which won't happen when it's already closed.
             self._raise_if_not_open()
+
+        close_method = spec.Channel.Close(reply_code, reply_text, 0, 0)
+        # Validate encoding before mutating state or cancelling consumers so an
+        # unencodable close reason leaves the channel open.
+        close_method.encode()
 
         # If channel is OPENING, we will transition it to CLOSING state,
         # causing the _on_openok method to suppress the OPEN state transition
@@ -748,8 +755,7 @@ class Channel:
         # ChannelWrongStateError exception from basic_cancel
         self._set_state(self.CLOSING)
 
-        self._rpc(spec.Channel.Close(reply_code, reply_text, 0, 0),
-                  self._on_closeok, [spec.Channel.CloseOk])
+        self._rpc(close_method, self._on_closeok, [spec.Channel.CloseOk])
 
     def confirm_delivery(
             self,
