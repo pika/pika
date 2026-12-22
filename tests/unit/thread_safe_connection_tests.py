@@ -5003,6 +5003,19 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
                     call()
                 self.assertIs(raised.exception, reason)
 
+    def test_the_close_after_a_forced_close_keeps_the_forced_reason(self):
+        conn, mock_conn, _mock_ioloop = self._make_connection()
+        conn._record_forced_close('stuck')
+        forced = conn._closed_reason
+        pending = (threading.Event(), [None])
+        with conn._channel_waiters_lock:
+            conn._blocking_waiters.append(pending)
+        conn._on_connection_closed(
+            mock_conn,
+            exceptions.ConnectionClosedByClient(200, 'Normal shutdown'))
+        self.assertIs(conn._closed_reason, forced)
+        self.assertIs(pending[1][0], forced)
+
     def test_every_close_path_leaves_a_finished_wait_its_outcome(self):
         # An RPC's reply and Connection.Close can be processed in one IOLoop turn, before the
         # caller wakes and unregisters (#1913).

@@ -2435,11 +2435,13 @@ class Connection:
         # if a pool worker is mid-callback).
         self._connection.ioloop.stop()
         with self._channel_waiters_lock:
-            self._record_closed_reason(reason)
+            # A forced close may have recorded its reason first; that one stands (#1959).
+            if self._closed_reason is None:
+                self._record_closed_reason(reason)
             # A set event is a finished wait: its result or error stands (#1913).
             for evt, err in self._blocking_waiters:
                 if not evt.is_set():
-                    err[0] = reason
+                    err[0] = self._closed_reason
                 evt.set()
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
