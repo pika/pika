@@ -454,9 +454,12 @@ class Parameters:
         if isinstance(value, bool):
             raise TypeError(f'port must be an int, not bool, but got {value!r}')
         try:
-            self._port = int(value)
-        except (TypeError, ValueError):
+            port = int(value)
+        except (TypeError, ValueError, OverflowError):
             raise TypeError(f'port must be an int, but got {value!r}')
+        if not 0 <= port <= 65535:
+            raise ValueError(f'port must be between 0 and 65535, but got {value!r}')
+        self._port = port
 
     @property
     def retry_delay(self) -> float:
