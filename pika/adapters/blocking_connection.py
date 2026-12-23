@@ -1450,6 +1450,8 @@ class BlockingChannel:
 
         if self.is_closed and isinstance(self._closing_reason,
                                          exceptions.ChannelClosedByBroker):
+            self._connection._server_channel_closures.remove(
+                self._closing_reason)
             raise self._closing_reason
 
     def _on_puback_message_returned(self, channel: pika.channel.Channel,
