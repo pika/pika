@@ -860,7 +860,18 @@ class URLParameters(Parameters):
 
         # Get the Virtual Host
         if len(parts.path) > 1:
-            self.virtual_host = url_unquote(parts.path.split('/')[1])
+            segments = parts.path.split('/')
+            # A single trailing slash is tolerated (e.g. '/%2F/'), but the
+            # virtual host is a single path segment per the AMQP URI spec:
+            # reject multi-segment paths instead of silently discarding
+            # everything after the first segment.
+            if len(segments) > 2 and segments[2:] != ['']:
+                raise ValueError(
+                    'Virtual host in AMQP URL must be a single path '
+                    'segment; percent-encode any "/" in the virtual host '
+                    'name (for example %2F), but got path '
+                    f'{parts.path!r}')
+            self.virtual_host = url_unquote(segments[1])
 
         # Handle query string values, validating and assigning them
         self._all_url_query_values = url_parse_qs(parts.query)

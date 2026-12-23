@@ -946,6 +946,16 @@ class URLParametersTests(ParametersTestsBase):
         self.assertEqual(parameters.virtual_host,
                          pika.URLParameters.DEFAULT_VIRTUAL_HOST)
 
+    def test_rejects_multi_segment_virtual_host(self):
+        for url in ('amqp://myserver.mycompany.com/a/b',
+                    'amqp://myserver.mycompany.com//b'):
+            with self.assertRaisesRegex(ValueError, 'single path segment'):
+                pika.URLParameters(url)
+
+    def test_encoded_slash_virtual_host(self):
+        parameters = pika.URLParameters('amqp://myserver.mycompany.com/a%2Fb')
+        self.assertEqual(parameters.virtual_host, 'a/b')
+
     def test_uses_default_virtual_host_if_only_parameters_provided(self):
         parameters = pika.URLParameters(
             'amqp://myserver.mycompany.com?frame_max=8192&locale=utf8')
