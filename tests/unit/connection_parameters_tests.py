@@ -439,10 +439,25 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(TypeError):
             params.port = []
 
+        for value in (float('nan'), float('inf')):
+            with self.assertRaises(TypeError):
+                params.port = value
+
         # bool subclasses int; port=True must not silently become 1
         for value in (True, False):
             with self.assertRaises(TypeError):
                 params.port = value
+
+        # Out-of-range ports are rejected, as URLParameters already does,
+        # and the previous value is kept.
+        params.port = 5672
+        for value in (-1, 65536, 99999):
+            with self.assertRaises(ValueError):
+                params.port = value
+            self.assertEqual(params.port, 5672)
+
+        params.port = 65535
+        self.assertEqual(params.port, 65535)
 
     def test_retry_delay(self):
         params = connection.Parameters()
