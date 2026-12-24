@@ -458,7 +458,8 @@ class Parameters:
         except (TypeError, ValueError, OverflowError):
             raise TypeError(f'port must be an int, but got {value!r}')
         if not 0 <= port <= 65535:
-            raise ValueError(f'port must be between 0 and 65535, but got {value!r}')
+            raise ValueError(
+                f'port must be between 0 and 65535, but got {value!r}')
         self._port = port
 
     @property
