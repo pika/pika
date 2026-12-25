@@ -229,16 +229,62 @@ class ConnectionTests(unittest.TestCase):
         send_method.assert_called_with(
             0, spec.Connection.UpdateSecret(new_secret, reason))
 
+    def _receive_update_secret_ok(self):
+        """Process one Connection.UpdateSecretOk and return its frame."""
+        method_frame = frame.Method(0, spec.Connection.UpdateSecretOk())
+        self.connection._process_frame(method_frame)
+        return method_frame
+
     @mock.patch('pika.connection.Connection._send_method')
-    def test_update_secret_adds_callback_on_update_secret_ok(self, send_method):
-        """Make sure the on update secret ok callback is added."""
+    def test_update_secret_ok_goes_to_the_oldest_unanswered_call(
+            self, _send_method):
         self.connection.connection_state = self.connection.CONNECTION_OPEN
-        self.connection.callbacks = mock.Mock(spec=self.connection.callbacks)
-        new_secret = mock.Mock()
-        reason = mock.Mock()
-        self.connection.update_secret(new_secret, reason, dummy_callback)
-        self.connection.callbacks.add.assert_called_once_with(
-            0, spec.Connection.UpdateSecretOk, dummy_callback)
+        first, second = mock.Mock(), mock.Mock()
+        self.connection.update_secret('first', 'reason', first)
+        self.connection.update_secret('second', 'reason', second)
+
+        first_ok = self._receive_update_secret_ok()
+        first.assert_called_once_with(first_ok)
+        second.assert_not_called()
+        second_ok = self._receive_update_secret_ok()
+        first.assert_called_once_with(first_ok)
+        second.assert_called_once_with(second_ok)
+
+    @mock.patch('pika.connection.Connection._send_method')
+    def test_update_secret_without_callback_consumes_its_own_reply(
+            self, _send_method):
+        self.connection.connection_state = self.connection.CONNECTION_OPEN
+        callback = mock.Mock()
+        self.connection.update_secret('first', 'reason')
+        self.connection.update_secret('second', 'reason', callback)
+
+        self._receive_update_secret_ok()
+        callback.assert_not_called()
+        second_ok = self._receive_update_secret_ok()
+        callback.assert_called_once_with(second_ok)
+
+    def test_update_secret_that_fails_to_send_leaves_no_callback(self):
+        self.connection.connection_state = self.connection.CONNECTION_OPEN
+        unsent, sent = mock.Mock(), mock.Mock()
+        with self.assertRaises(AssertionError):
+            self.connection.update_secret(1, 'reason', unsent)
+
+        with mock.patch.object(self.connection, '_send_method'):
+            self.connection.update_secret('secret', 'reason', sent)
+        ok = self._receive_update_secret_ok()
+        unsent.assert_not_called()
+        sent.assert_called_once_with(ok)
+
+    def test_update_secret_pending_at_connection_loss_is_dropped(self):
+        self.connection.connection_state = self.connection.CONNECTION_OPEN
+        callback = mock.Mock()
+        with mock.patch.object(self.connection, '_send_method'):
+            self.connection.update_secret('secret', 'reason', callback)
+
+        self.connection._on_stream_terminated(
+            exceptions.StreamLostError('lost'))
+        self._receive_update_secret_ok()
+        callback.assert_not_called()
 
     @mock.patch('logging.Logger.critical')
     def test_deliver_frame_to_channel_with_frame_for_unknown_channel(
