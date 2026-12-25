@@ -5618,6 +5618,199 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
 
         assert_closed()
 
+    def test_thread_start_failure_closes_ioloop_and_shuts_down_pool(self):
+        pairs = []
+        pools = []
+        get_interrupt_pair = _PollerBase._get_interrupt_pair
+        real_pool = _BoundedWorkPool
+
+        def recording_pair():
+            pairs.append(get_interrupt_pair())
+            return pairs[-1]
+
+        def recording_pool(*args, **kwargs):
+            pool = real_pool(*args, **kwargs)
+            pools.append(pool)
+            return pool
+
+        real_thread = threading.Thread
+
+        class FailingStartThread(real_thread):
+
+            def start(self):
+                if getattr(self, '_pika_ioloop', False):
+                    raise RuntimeError("can't start new thread")
+                super().start()
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch.object(_PollerBase,
+                             '_get_interrupt_pair',
+                             side_effect=recording_pair))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection._BoundedWorkPool',
+                      side_effect=recording_pool))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection.threading.Thread',
+                      FailingStartThread))
+            stack.enter_context(self.assertRaises(RuntimeError))
+            Connection(ConnectionParameters('127.0.0.1', 1))
+
+        self.assertEqual([[sock.fileno() for sock in pair] for pair in pairs],
+                         [[-1, -1]])
+        self.assertEqual(len(pools), 1)
+        self.assertTrue(pools[0]._shutdown)
+
+    def test_thread_start_interrupt_before_ioloop_enters_closes_safely(self):
+        pairs = []
+        pools = []
+        spawned = []
+        errors = []
+        allow_run = threading.Event()
+        get_interrupt_pair = _PollerBase._get_interrupt_pair
+        real_pool = _BoundedWorkPool
+        real_thread = threading.Thread
+
+        def recording_pair():
+            pairs.append(get_interrupt_pair())
+            return pairs[-1]
+
+        def recording_pool(*args, **kwargs):
+            pool = real_pool(*args, **kwargs)
+            pools.append(pool)
+            return pool
+
+        class InterruptedBeforeBodyThread(real_thread):
+
+            def __init__(self, *args, **kwargs):
+                self._wrapped_target = kwargs.get('target')
+                if kwargs.get('name', '').startswith('pika-ioloop-'):
+
+                    def gated_target():
+                        allow_run.wait(timeout=5)
+                        try:
+                            self._wrapped_target()
+                        except BaseException as exc:
+                            errors.append(exc)
+
+                    kwargs['target'] = gated_target
+                super().__init__(*args, **kwargs)
+
+            def start(self):
+                super().start()
+                if getattr(self, '_pika_ioloop', False):
+                    spawned.append(self)
+                    raise KeyboardInterrupt
+
+        with contextlib.ExitStack() as stack:
+            unused = stack.enter_context(socket.socket())
+            unused.bind(('127.0.0.1', 0))
+            stack.enter_context(
+                patch.object(_PollerBase,
+                             '_get_interrupt_pair',
+                             side_effect=recording_pair))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection._BoundedWorkPool',
+                      side_effect=recording_pool))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection.threading.Thread',
+                      InterruptedBeforeBodyThread))
+            stack.enter_context(self.assertRaises(KeyboardInterrupt))
+            Connection(
+                ConnectionParameters('127.0.0.1',
+                                     unused.getsockname()[1]))
+
+        try:
+            self.assertEqual(
+                [[sock.fileno() for sock in pair] for pair in pairs],
+                [[-1, -1]])
+            self.assertEqual(len(pools), 1)
+            self.assertTrue(pools[0]._shutdown)
+        finally:
+            allow_run.set()
+            for thread in spawned:
+                thread.join(timeout=5)
+
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(spawned[0].is_alive())
+        self.assertEqual(errors, [])
+
+    def test_thread_start_interrupt_after_ioloop_enters_stops_and_joins(self):
+        pairs = []
+        pools = []
+        spawned = []
+        ioloops = []
+        entered = threading.Event()
+        get_interrupt_pair = _PollerBase._get_interrupt_pair
+        real_pool = _BoundedWorkPool
+        real_thread = threading.Thread
+
+        def recording_pair():
+            pairs.append(get_interrupt_pair())
+            return pairs[-1]
+
+        def recording_pool(*args, **kwargs):
+            pool = real_pool(*args, **kwargs)
+            pools.append(pool)
+            return pool
+
+        from pika.adapters.select_connection import IOLoop as SelectIOLoop
+        real_start = SelectIOLoop.start
+
+        def signaling_start(loop_self):
+            ioloops.append(loop_self)
+            entered.set()
+            return real_start(loop_self)
+
+        class InterruptedAfterEntryThread(real_thread):
+
+            def start(self):
+                super().start()
+                if getattr(self, '_pika_ioloop', False):
+                    spawned.append(self)
+                    entered.wait(timeout=5)
+                    raise KeyboardInterrupt
+
+        with contextlib.ExitStack() as stack:
+            listener = stack.enter_context(socket.socket())
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            stack.enter_context(
+                patch.object(_PollerBase,
+                             '_get_interrupt_pair',
+                             side_effect=recording_pair))
+            stack.enter_context(
+                patch.object(SelectIOLoop, 'start', signaling_start))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection._BoundedWorkPool',
+                      side_effect=recording_pool))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection.threading.Thread',
+                      InterruptedAfterEntryThread))
+            stack.enter_context(self.assertRaises(KeyboardInterrupt))
+            Connection(
+                ConnectionParameters('127.0.0.1',
+                                     listener.getsockname()[1]))
+
+        try:
+            self.assertEqual(len(spawned), 1)
+            self.assertFalse(spawned[0].is_alive())
+            self.assertEqual(len(pools), 1)
+            self.assertTrue(pools[0]._shutdown)
+
+            @retry_assertion(10)
+            def assert_closed():
+                self.assertEqual(
+                    [[sock.fileno() for sock in pair] for pair in pairs],
+                    [[-1, -1]])
+
+            assert_closed()
+        finally:
+            for loop in ioloops:
+                loop.add_callback_threadsafe(loop.stop)
+            for thread in spawned:
+                thread.join(timeout=5)
+
 
 class ConnectionCloseFromIOLoopTests(_ConnectionHarness, unittest.TestCase):
     """Cover the close-from-IOLoop-thread path in Connection.close()."""
