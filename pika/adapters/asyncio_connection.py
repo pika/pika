@@ -57,18 +57,26 @@ class AsyncioConnection(base_connection.BaseConnection):
             establishment which is default; False for externally-managed
             connection workflow via the `create_connection()` factory.
         """
+        own_nbio: _AsyncioIOServicesAdapter | None = None
         if isinstance(custom_ioloop, nbio_interface.AbstractIOServices):
             nbio = custom_ioloop
         else:
             nbio = _AsyncioIOServicesAdapter(custom_ioloop)
+            if nbio._owns_loop:
+                own_nbio = nbio
 
-        super().__init__(
-            parameters,
-            on_open_callback,
-            on_open_error_callback,
-            on_close_callback,
-            nbio,
-            internal_connection_workflow=internal_connection_workflow)
+        try:
+            super().__init__(
+                parameters,
+                on_open_callback,
+                on_open_error_callback,
+                on_close_callback,
+                nbio,
+                internal_connection_workflow=internal_connection_workflow)
+        except BaseException:
+            if own_nbio is not None:
+                own_nbio.close()
+            raise
 
     @classmethod
     @override
@@ -103,12 +111,17 @@ class AsyncioConnection(base_connection.BaseConnection):
                        custom_ioloop=nbio,
                        internal_connection_workflow=False)
 
-        return cls._start_connection_workflow(
-            connection_configs=connection_configs,
-            connection_factory=connection_factory,
-            nbio=nbio,
-            workflow=workflow,
-            on_done=on_done)
+        try:
+            return cls._start_connection_workflow(
+                connection_configs=connection_configs,
+                connection_factory=connection_factory,
+                nbio=nbio,
+                workflow=workflow,
+                on_done=on_done)
+        except BaseException:
+            if nbio._owns_loop:
+                nbio.close()
+            raise
 
 
 class _AsyncioIOServicesAdapter(io_services_utils.SocketConnectionMixin,
@@ -133,6 +146,7 @@ class _AsyncioIOServicesAdapter(io_services_utils.SocketConnectionMixin,
             (e.g. when called from a non-async thread).
 
         """
+        owns_loop = False
         if loop is None:
             try:
                 loop = asyncio.get_running_loop()
@@ -141,6 +155,7 @@ class _AsyncioIOServicesAdapter(io_services_utils.SocketConnectionMixin,
                     loop = asyncio.SelectorEventLoop()
                 else:
                     loop = asyncio.new_event_loop()
+                owns_loop = True
         if sys.platform == 'win32' and not isinstance(
                 loop, asyncio.SelectorEventLoop):
             raise TypeError(
@@ -150,6 +165,7 @@ class _AsyncioIOServicesAdapter(io_services_utils.SocketConnectionMixin,
                 'via custom_ioloop, or run with '
                 'asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop).')
         self._loop = loop
+        self._owns_loop = owns_loop
 
     @override
     def get_native_ioloop(self) -> asyncio.AbstractEventLoop:

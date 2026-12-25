@@ -19,6 +19,7 @@ import threading
 import unittest
 from unittest import mock
 
+from pika import ConnectionParameters
 from pika.adapters import select_connection
 
 
@@ -269,6 +270,40 @@ class SelectConnectionConstructionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             select_connection.SelectConnection('localhost',
                                                custom_ioloop=ioloop)
+        self.assertIsNotNone(ioloop._poller._w_interrupt)
+
+    def test_create_connection_closes_its_ioloop_when_setup_raises(self):
+        cases = [
+            (ConnectionParameters(), TypeError),
+            ([], ValueError),
+        ]
+        for configs, exc_type in cases:
+            with self.subTest(configs=configs):
+                pairs = []
+                get_interrupt_pair = select_connection._PollerBase._get_interrupt_pair
+
+                def recording_pair(collected=pairs, getter=get_interrupt_pair):
+                    collected.append(getter())
+                    return collected[-1]
+
+                with mock.patch.object(
+                        select_connection._PollerBase,
+                        '_get_interrupt_pair',
+                        side_effect=recording_pair), self.assertRaises(
+                            exc_type):
+                    select_connection.SelectConnection.create_connection(
+                        configs, lambda _result: None)
+                self.assertEqual(
+                    [[sock.fileno() for sock in pair] for pair in pairs],
+                    [[-1, -1]])
+
+    def test_create_connection_leaves_a_custom_ioloop_open_when_setup_raises(
+            self):
+        ioloop = select_connection.IOLoop()
+        self.addCleanup(ioloop.close)
+        with self.assertRaises(ValueError):
+            select_connection.SelectConnection.create_connection(
+                [], lambda _result: None, custom_ioloop=ioloop)
         self.assertIsNotNone(ioloop._poller._w_interrupt)
 
 

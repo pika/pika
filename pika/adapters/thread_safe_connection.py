@@ -2329,7 +2329,7 @@ class Connection:
                 on_open_error_callback=self._on_connection_open_error,
                 on_close_callback=self._on_connection_closed,
             )
-        except Exception:
+        except BaseException:
             # SelectConnection construction failed before the IOLoop thread
             # started, so _run_ioloop's cleanup tail will never run.  Shut
             # the connection-event pool down here to avoid leaking its
@@ -2339,7 +2339,18 @@ class Connection:
         self._connection._on_writing_paused = (
             self._publish_gate.set_writing_paused)
 
+        # Thread.start() can raise after spawning the thread (interrupted
+        # internal wait), so synchronize ownership of the IOLoop before closing.
+        start_lock = threading.Lock()
+        ioloop_aborted = False
+        ioloop_entered = False
+
         def _run_ioloop() -> None:
+            nonlocal ioloop_entered
+            with start_lock:
+                if ioloop_aborted:
+                    return
+                ioloop_entered = True
             try:
                 self._connection.ioloop.start()
             except BaseException as exc:
@@ -2388,7 +2399,23 @@ class Connection:
             daemon=True,
         )
         self._ioloop_thread._pika_ioloop = True  # type: ignore[attr-defined]
-        self._ioloop_thread.start()
+        try:
+            self._ioloop_thread.start()
+        except BaseException:
+            with start_lock:
+                started = ioloop_entered
+                if not started:
+                    ioloop_aborted = True
+            if started:
+                self._connection.ioloop.add_callback_threadsafe(
+                    self._connection.ioloop.stop)
+                self._ioloop_thread.join(timeout=timeout)
+            else:
+                try:
+                    self._shutdown_connection_pool()
+                finally:
+                    self._connection.ioloop.close()
+            raise
 
         # Block the calling thread until the connection is open or fails.
         if not self._connected_event.wait(timeout=timeout):
