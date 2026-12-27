@@ -5909,6 +5909,30 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
             (c, r)))
         self.assertEqual(client_after, [(client_ch, client_before[0][1])])
 
+    def test_already_closed_without_channel_reason_falls_back(self):
+        ch, raw_ch, wrapper = self._make_channel()
+        conn_reason = exceptions.ConnectionClosedByBroker(541, 'internal error')
+        raw_ch.is_closed = True
+        raw_ch._closing_reason = None
+        wrapper._closed_reason = conn_reason
+
+        received = []
+        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
+        self.assertEqual(received, [(ch, conn_reason)])
+
+        # Without either a channel or connection close reason, synthesize ChannelWrongStateError.
+        ch2, raw_ch2, wrapper2 = self._make_channel()
+        raw_ch2.is_closed = True
+        raw_ch2._closing_reason = None
+        wrapper2._closed_reason = None
+
+        received2 = []
+        ch2.add_on_close_callback(lambda c, r: received2.append((c, r)))
+        self.assertEqual(len(received2), 1)
+        self.assertIs(received2[0][0], ch2)
+        self.assertIsInstance(received2[0][1],
+                              exceptions.ChannelWrongStateError)
+
 
 if __name__ == '__main__':
     unittest.main()
