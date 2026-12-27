@@ -760,6 +760,7 @@ class Channel:
             owner=wrapper,
         )
         self._pool_shutdown = False
+        self._close_reason: BaseException | None = None
         self._next_publish_seq_no: int | None = None
         self._confirm_select_ok: frame.Method[
             spec.Confirm.SelectOk] | None = None
@@ -1020,11 +1021,30 @@ class Channel:
         :param _channel: The raw channel reporting the close (unused).
         :param reason: The exception describing why the channel closed.
         """
+        with self._wrapper._channel_waiters_lock:
+            if self._close_reason is None:
+                self._close_reason = reason
         from pika.exceptions import ChannelClosedByClient
         if isinstance(reason, ChannelClosedByClient):
             return
         if self._claim_pool_shutdown():
             self._consumer_work_pool.shutdown(wait=False)
+
+    def _stored_close_reason(self) -> BaseException | None:
+        """Return the stored close reason if this channel is closed, else ``None``."""
+        with self._wrapper._channel_waiters_lock:
+            if self._close_reason is not None:
+                return self._close_reason
+            wrapper_reason = self._wrapper._closed_reason
+        if self._channel.is_closed:
+            raw_reason = getattr(self._channel, '_closing_reason', None)
+            if isinstance(raw_reason, BaseException):
+                return raw_reason
+            if wrapper_reason is not None:
+                return wrapper_reason
+            from pika.exceptions import ChannelWrongStateError
+            return ChannelWrongStateError('Channel is closed.')
+        return wrapper_reason
 
     def _register_waiter(self) -> tuple[Event, list[BaseException | None]]:
         """
@@ -1471,6 +1491,57 @@ class Channel:
                 self._channel.add_on_cancel_callback(_wrapped)
             except Exception:
                 LOGGER.warning('add_on_cancel_callback failed', exc_info=True)
+
+        self._wrapper._schedule_unchecked(_register)
+
+    def add_on_close_callback(self, callback) -> None:
+        """
+        Register a callback notified once when the channel closes.
+
+        Called once with ``callback(channel, reason)`` where *channel* is this
+        [`Channel`][pika.adapters.thread_safe_connection.Channel] and *reason* is
+        the exception describing why it closed.  Runs on the IOLoop thread, so
+        it does not wait behind deliveries queued on the consumer work pool and
+        must return quickly without calling blocking channel methods.
+
+        If the channel is already closed when this is called, *callback* is
+        invoked immediately with the stored close reason.
+
+        Safe to call from any thread.
+
+        :param callback:``callback(channel, reason)`` where *channel* is this
+            [`Channel`][pika.adapters.thread_safe_connection.Channel] and *reason* is
+            the close exception.
+        :raises TypeError: if *callback* is not callable.
+        """
+        validators.require_callback(callback, 'callback')
+
+        called = False
+
+        def _dispatch(reason: BaseException) -> None:
+            nonlocal called
+            if called:
+                return
+            called = True
+            self._safe_dispatch('close listener', callback, self, reason)
+
+        reason = self._stored_close_reason()
+        if reason is not None:
+            _dispatch(reason)
+            return
+
+        def _wrapped(_raw_ch, close_reason) -> None:
+            _dispatch(close_reason)
+
+        def _register() -> None:
+            stored = self._stored_close_reason()
+            if stored is not None:
+                _dispatch(stored)
+                return
+            try:
+                self._channel.add_on_close_callback(_wrapped)
+            except Exception:
+                LOGGER.warning('add_on_close_callback failed', exc_info=True)
 
         self._wrapper._schedule_unchecked(_register)
 
