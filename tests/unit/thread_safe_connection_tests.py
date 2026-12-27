@@ -689,16 +689,24 @@ class BoundedWorkPoolTests(unittest.TestCase):
                                 thread_name='test-pool',
                                 owner=STANDALONE)
 
-        # The worker starts on first submit. Then a malformed queue item, since
-        # #1751 made a work item's own exception non-fatal: the unpack above the
-        # guard is what still ends a worker.
-        pool.submit(lambda: None)
-        pool._queue.put(object())
-        for _ in range(100):
-            if pool._thread is not None and not pool._thread.is_alive():
-                break
-            time.sleep(0.05)
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            # The worker starts on first submit. Then a malformed queue item, since
+            # #1751 made a work item's own exception non-fatal: the unpack above the
+            # guard is what still ends a worker.
+            pool.submit(lambda: None)
+            pool._queue.put(object())
+            for _ in range(100):
+                if pool._thread is not None and not pool._thread.is_alive():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(pool._thread)
+            pool._thread.join(timeout=5)
         self.assertFalse(pool._thread.is_alive())
+        if hasattr(threading, 'excepthook'):  # 3.8+
+            self.assertEqual(raised, [TypeError])
         pool._queue.put(('filler', ()))  # no slot will ever free
         self.assertTrue(pool._queue.full())
 
@@ -729,19 +737,27 @@ class BoundedWorkPoolTests(unittest.TestCase):
                                 thread_name='test-pool',
                                 owner=STANDALONE)
 
-        # The worker starts on first submit. Then a malformed queue item, since
-        # #1751 made a work item's own exception non-fatal: the unpack above the
-        # guard is what still ends a worker.
-        pool.submit(lambda: None)
-        pool._queue.put(object())
-        for _ in range(100):
-            if pool._thread is not None and not pool._thread.is_alive():
-                break
-            time.sleep(0.05)
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            # The worker starts on first submit. Then a malformed queue item, since
+            # #1751 made a work item's own exception non-fatal: the unpack above the
+            # guard is what still ends a worker.
+            pool.submit(lambda: None)
+            pool._queue.put(object())
+            for _ in range(100):
+                if pool._thread is not None and not pool._thread.is_alive():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(pool._thread)
+            pool._thread.join(timeout=5)
         self.assertFalse(
             pool._thread.is_alive(),
             'the worker survived, so this test did not exercise '
             'the dead-worker path')
+        if hasattr(threading, 'excepthook'):  # 3.8+
+            self.assertEqual(raised, [TypeError])
 
         # Run it on its own thread and join with a bound: calling it inline
         # would make a regression hang this test rather than fail it, and a
@@ -4693,6 +4709,12 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
 
             def _drain_pool(self, _deadline):
                 order.append(('drain', self.name))
+
+            def _signal_pool_shutdown(self):
+                pass
+
+            def _shutdown_pool(self, timeout=None):
+                pass
 
         with conn._channel_waiters_lock:
             conn._channels.extend([Phase('a'), Phase('b')])
