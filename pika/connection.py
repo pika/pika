@@ -863,7 +863,8 @@ class URLParameters(Parameters):
             self.virtual_host = url_unquote(parts.path.split('/')[1])
 
         # Handle query string values, validating and assigning them
-        self._all_url_query_values = url_parse_qs(parts.query)
+        self._all_url_query_values = url_parse_qs(parts.query,
+                                                  keep_blank_values=True)
 
         for name, value in self._all_url_query_values.items():
             try:
