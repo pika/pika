@@ -1804,6 +1804,7 @@ class ContentFrameAssembler:
         self._header_frame: frame.Header | None = None
         self._seen_so_far = 0
         self._body: bytes | io.BytesIO | None = None
+        self._body_capacity = 0
 
     def process(
         self, frame_value: frame.Frame
@@ -1864,16 +1865,20 @@ class ContentFrameAssembler:
                                               self._header_frame.body_size)
         if self._body is None:
             self._body = body_frame.fragment
-        elif isinstance(self._body, bytes):
-            body = io.BytesIO()
-            # Allocate the whole body once; growing per frame can copy it repeatedly.
-            body.seek(self._header_frame.body_size - 1)
-            body.write(b'\0')
-            body.seek(0)
-            body.write(self._body)
-            body.write(body_frame.fragment)
-            self._body = body
         else:
+            if isinstance(self._body, bytes):
+                first, self._body = self._body, io.BytesIO()
+                self._body.write(first)
+                self._body_capacity = len(first)
+            if self._seen_so_far > self._body_capacity:
+                # Doubling bounds the copies; the cap keeps memory near what arrived, not what the
+                # header claims (GHSA-r5q5).
+                self._body_capacity = min(self._header_frame.body_size,
+                                          2 * self._seen_so_far)
+                position = self._body.tell()
+                self._body.seek(self._body_capacity - 1)
+                self._body.write(b'\0')
+                self._body.seek(position)
             self._body.write(body_frame.fragment)
         if self._seen_so_far == self._header_frame.body_size:
             return self._finish()
@@ -1885,3 +1890,4 @@ class ContentFrameAssembler:
         self._header_frame = None
         self._seen_so_far = 0
         self._body = None
+        self._body_capacity = 0

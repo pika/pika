@@ -65,14 +65,16 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         self.assertEqual(response, (method_frame, header_frame, b'abcdef'))
         self.assertIsInstance(response[2], bytes)
 
-    def test_second_body_frame_allocates_the_whole_body(self):
+    def test_body_buffer_grows_with_what_arrived_not_the_claimed_size(self):
         self.obj.process(frame.Method(1, spec.Basic.Deliver()))
         self.obj.process(frame.Header(1, 1000, spec.BasicProperties()))
         self.obj.process(frame.Body(1, b'ab'))
         self.obj.process(frame.Body(1, b'cd'))
-        self.assertEqual(len(self.obj._body.getvalue()), 1000)
-        response = self.obj.process(frame.Body(1, b'e' * 996))
-        self.assertEqual(response[2], b'abcd' + b'e' * 996)
+        self.assertEqual(len(self.obj._body.getbuffer()), 8)
+        self.obj.process(frame.Body(1, b'f' * 96))
+        self.assertEqual(len(self.obj._body.getbuffer()), 200)
+        response = self.obj.process(frame.Body(1, b'e' * 900))
+        self.assertEqual(response[2], b'abcd' + b'f' * 96 + b'e' * 900)
 
     def test_process_with_body_frame_six_bytes(self):
         method_frame = frame.Method(1, spec.Basic.Deliver())
