@@ -1359,13 +1359,13 @@ class ChannelTests(unittest.TestCase):
         self.obj.exchange_declare('foo',
                                   exchange_type='topic',
                                   passive=True,
-                                  durable=True,
+                                  durable=False,
                                   auto_delete=True,
-                                  internal=True,
+                                  internal=False,
                                   arguments={'x': 1},
                                   callback=mock_callback)
         rpc.assert_called_once_with(
-            spec.Exchange.Declare(0, 'foo', 'topic', True, True, True, True,
+            spec.Exchange.Declare(0, 'foo', 'topic', True, False, True, False,
                                   False, {'x': 1}), mock_callback,
             [spec.Exchange.DeclareOk])
 
@@ -1540,14 +1540,14 @@ class ChannelTests(unittest.TestCase):
         self.obj._set_state(self.obj.OPEN)
         mock_callback = mock.Mock()
         self.obj.queue_declare('foo',
-                               passive=True,
+                               passive=False,
                                durable=True,
-                               exclusive=True,
+                               exclusive=False,
                                auto_delete=True,
                                arguments={'x': 1},
                                callback=mock_callback)
         rpc.assert_called_once_with(
-            spec.Queue.Declare(0, 'foo', True, True, True, True, False,
+            spec.Queue.Declare(0, 'foo', False, True, False, True, False,
                                {'x': 1}), mock_callback,
             [(spec.Queue.DeclareOk, {
                 'queue': 'foo'
