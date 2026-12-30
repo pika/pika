@@ -2387,9 +2387,10 @@ class Connection:
                 late = self._close_after_crash(reason)
                 if not isinstance(exc, Exception) or late is not None:
                     if late is not None and not isinstance(exc, Exception):
-                        LOGGER.error(
-                            '%r while closing after %r was not re-raised', late,
-                            exc)
+                        with contextlib.suppress(Exception):
+                            LOGGER.error(
+                                '%r while closing after %r was not re-raised',
+                                late, exc)
                     # Re-raising matters more than the cleanup.
                     self._clean_up_after_ioloop(contain=True)
                     if not isinstance(exc, Exception):
@@ -2482,8 +2483,10 @@ class Connection:
                 LOGGER.error('The IOLoop stopped before the connection closed '
                              'after its thread ended')
         except Exception:
-            LOGGER.exception(
-                'Failed to close the connection after the IOLoop thread ended')
+            # A failing log handler must not stop the caller's cleanup (#1913).
+            with contextlib.suppress(Exception):
+                LOGGER.exception('Failed to close the connection after the '
+                                 'IOLoop thread ended')
         except BaseException as late:
             return late
         return None
