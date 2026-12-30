@@ -2866,6 +2866,17 @@ class Connection:
             None else max(_CLOSE_HANDSHAKE_FLOOR, close_deadline -
                           time.monotonic()))
         if self._ioloop_thread.is_alive():
+            # _on_connection_closed may not fire once the IOLoop is
+            # force-stopped before the broker sent Connection.CloseOk, so wake
+            # any threads still blocked. Recorded before the stop, so the exit
+            # pass sees it and a late close-callback registration runs at once.
+            # The reason distinguishes the broker failing to answer from the
+            # budget being spent before it was asked, which is reachable when
+            # the queued callbacks take the whole of it.
+            self._record_forced_close(
+                'the close timeout expired while running queued callbacks, so '
+                'the broker was never asked'
+                if budget_spent_before_handshake else None)
             self._connection.ioloop.add_callback_threadsafe(
                 self._connection.ioloop.stop)
             # The IOLoop thread runs its own pool-drain tail after
@@ -2883,16 +2894,6 @@ class Connection:
                     'timeout; abandoning it', self._instance_id)
                 # Unless it is wedged in its pool drain, its exit path has not reported yet.
                 self._warn_unsent_publishes(final=False)
-            # _on_connection_closed may not have fired if the IOLoop was
-            # force-stopped before the broker sent Connection.CloseOk.
-            # Wake any threads still blocked so they do not hang forever.
-            # The reason distinguishes the broker failing to answer from the
-            # budget being spent before it was asked, which is reachable when
-            # the queued callbacks take the whole of it.
-            self._record_forced_close(
-                'the close timeout expired while running queued callbacks, so '
-                'the broker was never asked'
-                if budget_spent_before_handshake else None)
             # Normally the IOLoop tail already claimed these pools, making the
             # calls no-ops; bound them in case this thread reaches them first.
             self._shutdown_all_consumer_pools(

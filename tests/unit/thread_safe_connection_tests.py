@@ -5071,6 +5071,23 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         # Force-stop must set _closed_reason so subsequent callers do not hang.
         self.assertIsNotNone(conn._closed_reason)
 
+    def test_close_records_the_forced_close_before_stopping_the_ioloop(self):
+        # The IOLoop thread's exit pass reads the reason; a late close-callback
+        # registration would be queued forever if it were still unset (#1933).
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = True
+        seen = []
+
+        def schedule(cb):
+            if cb is mock_ioloop.stop:
+                seen.append(conn._closed_reason)
+
+        mock_ioloop.add_callback_threadsafe.side_effect = schedule
+        conn.close(timeout=0.1)
+        self.assertEqual(len(seen), 1)
+        self.assertIsNotNone(seen[0])
+
     def test_close_force_stop_wakes_blocked_waiters(self):
         """Threads blocked when the IOLoop is force-stopped must be woken."""
         conn, _mock_conn, _mock_ioloop = self._make_connection()
