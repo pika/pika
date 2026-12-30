@@ -787,9 +787,6 @@ class _AsyncTransportBase(AbstractStreamTransport):
         """
         Classify an error raised by `recv()` itself.
 
-        Called only at the `recv()` call site, so a would-block error leaked by the protocol's
-        `data_received()` callback is never classified here (#1819, #1829).
-
         :returns: True if consuming should resume on writability, False if it should resume on
             readability, or None if the error is not would-block.
         """
@@ -806,7 +803,7 @@ class _AsyncTransportBase(AbstractStreamTransport):
         Consumes up to `self._MAX_CONSUME_BYTES` to prevent event starvation or until state becomes
         inactive (e.g., `protocol.data_received()` callback aborts the transport)
 
-        :returns:`_recv_would_block()`'s verdict when `recv()` would block, else None
+        :returns: `_recv_would_block()`'s verdict when `recv()` would block, else None
         :raises: Whatever the corresponding `sock.recv()` raises, except would-block errors
         :raises: Whatever the `protocol.data_received()` callback raises
         :raises _AsyncTransportBase.RxEndOfFile: upon shutdown of input stream
@@ -1279,19 +1276,14 @@ class _AsyncSSLTransport(_AsyncTransportBase):
         if isinstance(error, ssl.SSLError) and error.errno in (
                 ssl.SSL_ERROR_WANT_READ, ssl.SSL_ERROR_WANT_WRITE):
             # WANT_WRITE looks like SSL re-negotiation.
-            _LOGGER.debug(
-                'SSL ingester wants %s: %s',
-                'write' if error.errno == ssl.SSL_ERROR_WANT_WRITE else 'read',
-                self._sock)
             return error.errno == ssl.SSL_ERROR_WANT_WRITE
         return super()._recv_would_block(error)
 
     @override
     def _consume(self) -> None:
         """
-        [override] Ingest data from socket and dispatch it to protocol until exception occurs
-        (typically ssl.SSLError with SSL_ERROR_WANT_READ/WRITE), per-event data consumption limit is
-        reached, transport becomes inactive, or failure.
+        [override] Ingest data from socket and dispatch it to protocol until `recv()` would block,
+        per-event data consumption limit is reached, transport becomes inactive, or failure.
 
         Update consumer/producer registration.
 
@@ -1300,11 +1292,7 @@ class _AsyncSSLTransport(_AsyncTransportBase):
         assert self._nbio is not None
         assert self._sock is not None
 
-        # A want-read/write from `recv()` is classified by
-        # `_recv_would_block()` at the call site. An `ssl.SSLError` reaching
-        # here came from the protocol's `data_received()` callback, so it
-        # propagates to the readable or writable handler, which logs and
-        # aborts (#1829).
+        # Want-read/write from `recv()` is classified at the call site (#1829).
         want_write = super()._consume()
 
         if want_write is None:

@@ -66,10 +66,8 @@ class SSLTransportReadableTests(unittest.TestCase):
         self.nbio = mock.Mock()
         transport = io_services_utils._AsyncSSLTransport(
             self.sock, self.protocol, self.nbio)
-        # Run deferred callbacks at once, so connection_lost is observable.
-        self.nbio.add_callback_threadsafe.side_effect = (
-            lambda callback: callback())
         self.nbio.reset_mock()
+        # Run deferred callbacks at once, so connection_lost is observable.
         self.nbio.add_callback_threadsafe.side_effect = (
             lambda callback: callback())
         return transport
@@ -94,10 +92,13 @@ class SSLTransportReadableTests(unittest.TestCase):
                 self.assertIsNone(transport._ssl_writable_action)
 
     def test_want_error_from_recv_keeps_the_connection_open(self):
-        for want in (ssl.SSL_ERROR_WANT_READ, ssl.SSL_ERROR_WANT_WRITE):
+        for want, error_type in (
+            (ssl.SSL_ERROR_WANT_READ, ssl.SSLWantReadError),
+            (ssl.SSL_ERROR_WANT_WRITE, ssl.SSLWantWriteError),
+        ):
             with self.subTest(want=want):
                 transport = self.make_transport()
-                self.sock.recv.side_effect = ssl.SSLError(want, 'retry')
+                self.sock.recv.side_effect = error_type(want, 'retry')
                 transport._on_socket_readable()
                 self.protocol.data_received.assert_not_called()
                 self.protocol.connection_lost.assert_not_called()
