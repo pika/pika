@@ -8,7 +8,7 @@ import time
 import traceback
 import unittest
 import weakref
-from unittest.mock import ANY, MagicMock, call, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from pika import ConnectionParameters, exceptions, frame, spec
 from pika.adapters.select_connection import _PollerBase
@@ -3656,7 +3656,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock(is_closed=False)
+            mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -3678,7 +3678,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock(is_closed=False)
+            mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -3688,6 +3688,8 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         for _ in range(5):
             ch = conn.channel()
             self.assertIn(ch, conn._channels)
+            # The mock never answers Channel.Close, so take the already-closed path.
+            ch._channel.is_closed = True
             ch.close()
             self.assertNotIn(ch, conn._channels)
         self.assertEqual(conn._channels, [])
@@ -3720,7 +3722,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock(is_closed=False)
+            mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -3781,7 +3783,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock(is_closed=False)
+            mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -4156,7 +4158,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         _shutdown_all_consumer_pools() had already run, leaking the per-channel consumer pool.
         """
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
-        mock_raw_ch = MagicMock(is_closed=False)
+        mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
         reason = Exception('connection lost')
 
         def execute_and_close(cb):
@@ -4521,7 +4523,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         def execute_scheduled(cb):
             # The callback calls connection.channel(on_open_callback=...)
             # We intercept that and immediately fire on_open_callback.
-            mock_raw_ch = MagicMock(is_closed=False)
+            mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
 
             def fake_channel(on_open_callback):
                 on_open_callback(mock_raw_ch)
@@ -4538,7 +4540,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         conn, mock_conn, mock_ioloop = self._make_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock(is_closed=False)
+            mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
 
             def fake_channel(on_open_callback):
                 on_open_callback(mock_raw_ch)
@@ -5680,8 +5682,7 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
 
     def _make_channel(self):
         conn, _mock_conn, _mock_ioloop = self._make_exited_connection()
-        raw_ch = MagicMock()
-        raw_ch.is_closed = False
+        raw_ch = MagicMock(is_closed=False, is_closing=False)
         return Channel(raw_ch, conn), raw_ch, conn
 
     def test_requires_callable(self):
@@ -5715,7 +5716,8 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
 
         ch._on_broker_close(raw_ch, reason)
 
-        self.assertEqual(callback.call_args_list, [call(ch, reason)] * 2)
+        self.assertEqual(callback.call_args_list,
+                         [unittest.mock.call(ch, reason)] * 2)
 
     def test_a_closed_channel_runs_the_callback_at_once_with_its_reason(self):
         ch, raw_ch, conn = self._make_channel()
@@ -5761,7 +5763,7 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
     def test_a_close_before_the_broker_close_hook_is_installed_runs_it(self):
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
         reason = exceptions.ChannelClosedByBroker(404, 'NOT_FOUND')
-        mock_raw_ch = MagicMock(is_closed=False)
+        mock_raw_ch = MagicMock(is_closed=False, is_closing=False)
         mock_conn.channel.side_effect = (
             lambda on_open_callback: on_open_callback(mock_raw_ch))
         mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
@@ -5792,7 +5794,7 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
         conn, _mock_conn = self._make_connection_with_crashed_ioloop(
             None, start=gated_start, join=False)
         # The raw channel never reports a close, as when the IOLoop dies under it.
-        ch = Channel(MagicMock(is_closed=False), conn)
+        ch = Channel(MagicMock(is_closed=False, is_closing=False), conn)
         received = []
         ch.add_on_close_callback(lambda c, r: received.append((c, r)))
         release.set()
