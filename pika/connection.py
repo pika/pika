@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import abc
 import ast
+import collections
 import copy
 import functools
 import logging
@@ -1243,6 +1244,11 @@ class Connection(abc.ABC):
         self.frames_received = 0
         self._heartbeat_checker = None
 
+        # One entry per Connection.UpdateSecret awaiting its reply, oldest first
+        self._update_secret_callbacks: collections.deque[Callable[
+            [frame.Method[spec.Connection.UpdateSecretOk]],
+            Any] | None] = collections.deque()
+
         # When closing, holds reason why
         self._error = None
 
@@ -1518,7 +1524,8 @@ class Connection(abc.ABC):
     ) -> None:
         """RabbitMQ AMQP extension - This method updates the secret used to authenticate this connection.
         It is used when secrets have an expiration date and need to be renewed, like OAuth 2 tokens.
-        Pass a callback to be notified of the response from the server.
+        Pass a callback to be notified of the response from the server. Calls may overlap: each
+        callback receives the response to its own call.
 
         :param new_secret: The new secret
         :param reason: The reason for the secret update
@@ -1535,8 +1542,10 @@ class Connection(abc.ABC):
                 f'Secret update requires an open connection: {self}')
 
         validators.rpc_completion_callback(callback)
-        self._rpc(0, spec.Connection.UpdateSecret(new_secret, reason), callback,
-                  [spec.Connection.UpdateSecretOk])
+        self._send_method(0, spec.Connection.UpdateSecret(new_secret, reason))
+        self._update_secret_callbacks.append(callback)
+        self.callbacks.add(0, spec.Connection.UpdateSecretOk,
+                           self._on_update_secret_ok)
 
     def close(self,
               reply_code: int = 200,
@@ -2073,6 +2082,18 @@ class Connection(abc.ABC):
 
         self._terminate_stream(None)
 
+    def _on_update_secret_ok(
+            self,
+            method_frame: frame.Method[spec.Connection.UpdateSecretOk]) -> None:
+        """
+        Pass Connection.UpdateSecretOk to the callback of the oldest unanswered `update_secret`.
+
+        :param method_frame: The Connection.UpdateSecretOk frame
+        """
+        callback = self._update_secret_callbacks.popleft()
+        if callback is not None:
+            callback(method_frame)
+
     def _default_on_connection_error(self, _connection_unused: Connection,
                                      error: Exception) -> None:
         """
@@ -2364,8 +2385,10 @@ class Connection(abc.ABC):
         self._remove_heartbeat()
 
         # Remove connection management callbacks
-        self._remove_callbacks(0,
-                               [spec.Connection.Close, spec.Connection.Start])
+        self._remove_callbacks(0, [
+            spec.Connection.Close, spec.Connection.Start,
+            spec.Connection.UpdateSecretOk
+        ])
 
         if self.params.blocked_connection_timeout is not None:
             self._remove_callbacks(

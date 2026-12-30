@@ -542,6 +542,24 @@ class TestUpdateSecret(AsyncTestCase, AsyncAdapters):
         self.stop()
 
 
+class TestOverlappingUpdateSecrets(AsyncTestCase, AsyncAdapters):
+    DESCRIPTION = 'Overlapping secret updates each receive their own confirmation'
+
+    def begin(self, channel):
+        assert self.connection is not None
+        self.confirmed = []
+        self.connection.update_secret('first', 'reason', self.on_first_update)
+        self.connection.update_secret('second', 'reason', self.on_second_update)
+
+    def on_first_update(self, frame):
+        self.confirmed.append(frame)
+
+    def on_second_update(self, frame):
+        self.assertEqual(len(self.confirmed), 1)
+        self.assertIsNot(frame, self.confirmed[0])
+        self.stop()
+
+
 class TestConfirmSelect(AsyncTestCase, AsyncAdapters):
     DESCRIPTION = 'Receive confirmation of Confirm.Select'
 
