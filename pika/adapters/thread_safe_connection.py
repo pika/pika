@@ -459,9 +459,37 @@ def _on_an_ioloop_thread() -> bool:
     return getattr(threading.current_thread(), '_pika_ioloop', False)
 
 
-# The connection each IOLoop thread is blocked waiting for, under _ioloop_waits_lock (#1882).
-_ioloop_waits: dict[threading.Thread, Connection] = {}
+class _IOLoopWait:
+    """An IOLoop thread's wait for a connection, and the events it has registered while waiting."""
+
+    __slots__ = ('connection', 'events')
+
+    def __init__(self, connection: Connection) -> None:
+        self.connection = connection
+        self.events: list[Event] = []
+
+    def holds(self) -> bool:
+        """Whether the waiting thread still needs the connection's IOLoop to run."""
+        # A set event or a closed connection means the waiter is already free to run.
+        return (self.connection._closed_reason is None and
+                not (self.events and self.events[-1].is_set()))
+
+
+# The wait each IOLoop thread is blocked in, under _ioloop_waits_lock (#1882).
+_ioloop_waits: dict[threading.Thread, _IOLoopWait] = {}
 _ioloop_waits_lock = threading.Lock()
+
+
+def _note_wait_event(ready: Event, registered: bool) -> None:
+    """Push or pop *ready* on the calling thread's recorded wait, if it has one."""
+    wait = _ioloop_waits.get(threading.current_thread())
+    if wait is None:
+        return
+    with _ioloop_waits_lock:
+        if registered:
+            wait.events.append(ready)
+        elif wait.events and wait.events[-1] is ready:
+            wait.events.pop()
 
 
 class _WaitCycleError(RuntimeError):
@@ -493,8 +521,10 @@ def _waiting_for(connection: Connection) -> Iterator[None]:
                 raise _WaitCycleError(
                     'a blocking call on a Connection IOLoop thread would deadlock: the IOLoop it '
                     'waits for is waiting for this thread')
-            target = _ioloop_waits.get(target._ioloop_thread)
-        _ioloop_waits[current] = connection
+            wait = _ioloop_waits.get(target._ioloop_thread)
+            target = wait.connection if wait is not None and wait.holds(
+            ) else None
+        _ioloop_waits[current] = _IOLoopWait(connection)
     try:
         yield
     finally:
@@ -1098,6 +1128,7 @@ class Channel:
                 raise _with_close_traceback(reason,
                                             self._wrapper._closed_reason_tb)
             self._wrapper._blocking_waiters.append((ready, error))
+        _note_wait_event(ready, registered=True)
         return ready, error
 
     def _unregister_waiter(self, ready: Event,
@@ -1110,6 +1141,7 @@ class Channel:
         :param error: list containing an exception if the RPC response was an
             error, or None if it was successful
         """
+        _note_wait_event(ready, registered=False)
         with self._wrapper._channel_waiters_lock:
             try:
                 self._wrapper._blocking_waiters.remove((ready, error))
@@ -1583,6 +1615,8 @@ class Channel:
 
         self._wrapper._schedule_unchecked(_register)
 
+    # Checked here, not only in `_blocking_rpc`, because `_confirm_lock` is taken first.
+    @_refuses_a_wait_cycle
     def confirm_delivery(
         self,
         ack_nack_callback,
@@ -2726,6 +2760,7 @@ class Connection:
             if reason is not None:
                 raise _with_close_traceback(reason, self._closed_reason_tb)
             self._blocking_waiters.append((ready, error))
+        _note_wait_event(ready, registered=True)
 
         def _open() -> None:
 
@@ -2746,6 +2781,7 @@ class Connection:
                 raise TimeoutError(
                     f'channel open timed out after {timeout} seconds')
         finally:
+            _note_wait_event(ready, registered=False)
             with self._channel_waiters_lock:
                 try:
                     self._blocking_waiters.remove((ready, error))

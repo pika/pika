@@ -22,6 +22,8 @@ from pika.adapters.thread_safe_connection import (
     _BoundedWorkPool,
     _GateState,
     _ioloop_waits,
+    _IOLoopWait,
+    _note_wait_event,
     _pool_owner_gate,
     _PublishGate,
     _reraisable,
@@ -5697,14 +5699,20 @@ def _on_ioloop_thread(func):
 class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
     """A blocking call on an IOLoop thread that would wait for itself raises (#1882)."""
 
-    def _hold_wait(self, waiter, target):
-        """Have *waiter* (an IOLoop thread stub's connection) wait for *target* until cleanup."""
+    def _hold_wait(self, waiter, target, events=()):
+        """
+        Have *waiter* (an IOLoop thread stub's connection) wait for *target* until cleanup.
+
+        :param events: (event, registered) pairs to note on the wait once it is recorded.
+        """
         entered, release = threading.Event(), threading.Event()
 
         def run():
             waiter._ioloop_thread = threading.current_thread()
             threading.current_thread()._pika_ioloop = True
             with _waiting_for(target):
+                for event, registered in events:
+                    _note_wait_event(event, registered)
                 entered.set()
                 release.wait(timeout=10)
 
@@ -5750,6 +5758,20 @@ class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
             as_own_ioloop(lambda: ch.queue_declare('q', timeout=None)))
         self.assertIsInstance(raised, exceptions.ConnectionClosedByBroker)
 
+    def test_a_cycle_close_of_a_channel_that_began_closing_meanwhile_sends_nothing(
+            self):
+        ch, raw_ch, wrapper, as_own_ioloop = self._own_ioloop_channel()
+        raw_ch.is_closing = False
+        wrapper._channels = [ch]
+        self.assertIsNone(
+            _on_ioloop_thread(
+                as_own_ioloop(functools.partial(ch.close, timeout=None))))
+        # Another close got to the IOLoop first.
+        raw_ch.is_closing = True
+        wrapper._schedule_unchecked.call_args[0][0]()
+        raw_ch.close.assert_not_called()
+        raw_ch.add_on_close_callback.assert_not_called()
+
     def test_channel_close_and_abort_on_its_own_ioloop_thread_start_the_close(
             self):
         for name in ('close', 'abort'):
@@ -5787,6 +5809,51 @@ class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
 
         self.assertIsInstance(_on_ioloop_thread(wait_for_a), RuntimeError)
 
+    def _wait_back(self, a, b):
+        """Return what *b*'s IOLoop thread raises waiting for *a*."""
+
+        def wait_for_a():
+            b._ioloop_thread = threading.current_thread()
+            with _waiting_for(a):
+                pass
+
+        return _on_ioloop_thread(wait_for_a)
+
+    def test_a_wait_whose_event_is_set_no_longer_counts(self):
+        # B's IOLoop woke A and calls into A before A's thread has run again.
+        a, b = (types.SimpleNamespace(_ioloop_thread=None, _closed_reason=None)
+                for _ in range(2))
+        woken = threading.Event()
+        woken.set()
+        self._hold_wait(a, b, events=[(woken, True)])
+        self.assertIsNone(self._wait_back(a, b))
+
+    def test_a_wait_for_a_closed_connection_no_longer_counts(self):
+        a, b = (types.SimpleNamespace(_ioloop_thread=None, _closed_reason=None)
+                for _ in range(2))
+        self._hold_wait(a, b)
+        b._closed_reason = exceptions.ConnectionClosedByBroker(320, 'bye')
+        self.assertIsNone(self._wait_back(a, b))
+
+    def test_a_wait_back_on_its_outer_event_still_counts(self):
+        a, b = (types.SimpleNamespace(_ioloop_thread=None, _closed_reason=None)
+                for _ in range(2))
+        outer, inner = threading.Event(), threading.Event()
+        inner.set()
+        self._hold_wait(a,
+                        b,
+                        events=[(outer, True), (inner, True), (inner, False)])
+        self.assertIsInstance(self._wait_back(a, b), RuntimeError)
+
+    def test_confirm_delivery_refuses_before_taking_its_lock(self):
+        ch, _raw_ch, _wrapper, as_own_ioloop = self._own_ioloop_channel()
+        # Held by another caller; an unchecked confirm_delivery would block on it.
+        self.assertTrue(ch._confirm_lock.acquire(timeout=1))
+        self.addCleanup(ch._confirm_lock.release)
+        raised = _on_ioloop_thread(
+            as_own_ioloop(lambda: ch.confirm_delivery(None, timeout=None)))
+        self.assertIsInstance(raised, RuntimeError)
+
     def test_a_wait_that_closes_no_cycle_is_recorded_until_it_ends(self):
         a, b, c = (types.SimpleNamespace(_ioloop_thread=None,
                                          _closed_reason=None) for _ in range(3))
@@ -5796,7 +5863,7 @@ class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
         def wait_for_a():
             c._ioloop_thread = threading.current_thread()
             with _waiting_for(a):
-                recorded.append(_ioloop_waits.get(c._ioloop_thread))
+                recorded.append(_ioloop_waits[c._ioloop_thread].connection)
 
         self.assertIsNone(_on_ioloop_thread(wait_for_a))
         self.assertEqual(recorded, [a])
@@ -5805,7 +5872,7 @@ class WaitCycleTests(_ConnectionHarness, unittest.TestCase):
     def test_channel_refuses_and_close_does_not_wait_in_a_wait_cycle(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         other = types.SimpleNamespace(_ioloop_thread=None, _closed_reason=None)
-        _ioloop_waits[conn._ioloop_thread] = other
+        _ioloop_waits[conn._ioloop_thread] = _IOLoopWait(other)
         self.addCleanup(_ioloop_waits.pop, conn._ioloop_thread, None)
         calls_before = mock_ioloop.add_callback_threadsafe.call_count
 
