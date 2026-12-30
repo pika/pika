@@ -9719,7 +9719,7 @@ blocking channel methods (which would deadlock).</p>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1845"><span class="linenos" data-linenos="1845 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1846"><span class="linenos" data-linenos="1846 "></span>        <span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1847"><span class="linenos" data-linenos="1847 "></span>        <span class="n">queue</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1848"><span class="linenos" data-linenos="1848 "></span>        <span class="n">exchange</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1848"><span class="linenos" data-linenos="1848 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1849"><span class="linenos" data-linenos="1849 "></span>        <span class="n">routing_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1850"><span class="linenos" data-linenos="1850 "></span>        <span class="n">arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1851"><span class="linenos" data-linenos="1851 "></span>        <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_RPC_TIMEOUT</span>
@@ -9845,8 +9845,8 @@ blocking channel methods (which would deadlock).</p>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1971"><span class="linenos" data-linenos="1971 "></span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1972"><span class="linenos" data-linenos="1972 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1973"><span class="linenos" data-linenos="1973 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1974"><span class="linenos" data-linenos="1974 "></span>        <span class="n">destination</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1975"><span class="linenos" data-linenos="1975 "></span>        <span class="n">source</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1974"><span class="linenos" data-linenos="1974 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1975"><span class="linenos" data-linenos="1975 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1976"><span class="linenos" data-linenos="1976 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1977"><span class="linenos" data-linenos="1977 "></span>        <span class="n">arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-1978"><span class="linenos" data-linenos="1978 "></span>        <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_RPC_TIMEOUT</span>
@@ -9880,7 +9880,7 @@ blocking channel methods (which would deadlock).</p>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2006"><span class="linenos" data-linenos="2006 "></span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2007"><span class="linenos" data-linenos="2007 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2008"><span class="linenos" data-linenos="2008 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2009"><span class="linenos" data-linenos="2009 "></span>        <span class="n">exchange</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2009"><span class="linenos" data-linenos="2009 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2010"><span class="linenos" data-linenos="2010 "></span>        <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2011"><span class="linenos" data-linenos="2011 "></span>        <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_RPC_TIMEOUT</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel--source--__span-0-2012"><span class="linenos" data-linenos="2012 "></span>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">frame</span><span class="o">.</span><span class="n">Method</span><span class="p">[</span><span class="n">spec</span><span class="o">.</span><span class="n">Exchange</span><span class="o">.</span><span class="n">DeleteOk</span><span class="p">]:</span>
@@ -14935,7 +14935,7 @@ Pass <code>None</code> to wait indefinitely.</p>
 
 <a href="#pika.adapters.thread_safe_connection.Channel.exchange_delete" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_delete</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">exchange</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-3">    <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">timeout</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;DEFAULT_RPC_TIMEOUT&lt;/span&gt;
 
@@ -14969,9 +14969,9 @@ Pass <code>None</code> to wait indefinitely.</p>
                 <p>The exchange name.</p>
               </div>
               <p>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -15095,7 +15095,7 @@ Pass <code>None</code> to wait indefinitely.</p>
               <summary>Source code in <code>pika/adapters/thread_safe_connection.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2007"><span class="linenos" data-linenos="2007 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2008"><span class="linenos" data-linenos="2008 "></span>    <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2009"><span class="linenos" data-linenos="2009 "></span>    <span class="n">exchange</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2009"><span class="linenos" data-linenos="2009 "></span>    <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2010"><span class="linenos" data-linenos="2010 "></span>    <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2011"><span class="linenos" data-linenos="2011 "></span>    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_RPC_TIMEOUT</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_delete--source--__span-0-2012"><span class="linenos" data-linenos="2012 "></span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">frame</span><span class="o">.</span><span class="n">Method</span><span class="p">[</span><span class="n">spec</span><span class="o">.</span><span class="n">Exchange</span><span class="o">.</span><span class="n">DeleteOk</span><span class="p">]:</span>
@@ -15136,8 +15136,8 @@ Pass <code>None</code> to wait indefinitely.</p>
 
 <a href="#pika.adapters.thread_safe_connection.Channel.exchange_unbind" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_unbind</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">source</span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6">    <span class="n">timeout</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;DEFAULT_RPC_TIMEOUT&lt;/span&gt;
@@ -15172,6 +15172,10 @@ Pass <code>None</code> to wait indefinitely.</p>
                 <p>The destination exchange to unbind.</p>
               </div>
               <p>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
+                  </span>
               </p>
             </td>
           </tr>
@@ -15184,6 +15188,10 @@ Pass <code>None</code> to wait indefinitely.</p>
                 <p>The source exchange to unbind from.</p>
               </div>
               <p>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
+                  </span>
               </p>
             </td>
           </tr>
@@ -15322,8 +15330,8 @@ Pass <code>None</code> to wait indefinitely.</p>
               <summary>Source code in <code>pika/adapters/thread_safe_connection.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1972"><span class="linenos" data-linenos="1972 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1973"><span class="linenos" data-linenos="1973 "></span>    <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1974"><span class="linenos" data-linenos="1974 "></span>    <span class="n">destination</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1975"><span class="linenos" data-linenos="1975 "></span>    <span class="n">source</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1974"><span class="linenos" data-linenos="1974 "></span>    <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1975"><span class="linenos" data-linenos="1975 "></span>    <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1976"><span class="linenos" data-linenos="1976 "></span>    <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1977"><span class="linenos" data-linenos="1977 "></span>    <span class="n">arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.exchange_unbind--source--__span-0-1978"><span class="linenos" data-linenos="1978 "></span>    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_RPC_TIMEOUT</span>
@@ -16280,7 +16288,7 @@ Pass <code>None</code> to wait indefinitely.</p>
 <a href="#pika.adapters.thread_safe_connection.Channel.queue_unbind" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="__span-0-2">    <span class="n">queue</span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">exchange</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6">    <span class="n">timeout</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;DEFAULT_RPC_TIMEOUT&lt;/span&gt;
@@ -16327,9 +16335,9 @@ Pass <code>None</code> to wait indefinitely.</p>
                 <p>The exchange to unbind from.</p>
               </div>
               <p>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                  <span class="doc-param-annotation">
+                    <b>TYPE:</b>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -16466,7 +16474,7 @@ Pass <code>None</code> to wait indefinitely.</p>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1845"><span class="linenos" data-linenos="1845 "></span><span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1846"><span class="linenos" data-linenos="1846 "></span>    <span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1847"><span class="linenos" data-linenos="1847 "></span>    <span class="n">queue</span><span class="p">,</span>
-</span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1848"><span class="linenos" data-linenos="1848 "></span>    <span class="n">exchange</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1848"><span class="linenos" data-linenos="1848 "></span>    <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1849"><span class="linenos" data-linenos="1849 "></span>    <span class="n">routing_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1850"><span class="linenos" data-linenos="1850 "></span>    <span class="n">arguments</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.thread_safe_connection.Channel.queue_unbind--source--__span-0-1851"><span class="linenos" data-linenos="1851 "></span>    <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">DEFAULT_RPC_TIMEOUT</span>

@@ -6473,7 +6473,7 @@ method.</p>
 </span><span id="pika.channel.Channel--source--__span-0-894"><span class="linenos" data-linenos=" 894 "></span>
 </span><span id="pika.channel.Channel--source--__span-0-895"><span class="linenos" data-linenos=" 895 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span>
 </span><span id="pika.channel.Channel--source--__span-0-896"><span class="linenos" data-linenos=" 896 "></span>            <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-897"><span class="linenos" data-linenos=" 897 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-897"><span class="linenos" data-linenos=" 897 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-898"><span class="linenos" data-linenos=" 898 "></span>            <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-899"><span class="linenos" data-linenos=" 899 "></span>            <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeDeleteCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="pika.channel.Channel--source--__span-0-900"><span class="linenos" data-linenos=" 900 "></span><span class="w">        </span><span class="sd">"""</span>
@@ -6497,8 +6497,8 @@ method.</p>
 </span><span id="pika.channel.Channel--source--__span-0-918"><span class="linenos" data-linenos=" 918 "></span>
 </span><span id="pika.channel.Channel--source--__span-0-919"><span class="linenos" data-linenos=" 919 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.channel.Channel--source--__span-0-920"><span class="linenos" data-linenos=" 920 "></span>            <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-921"><span class="linenos" data-linenos=" 921 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-922"><span class="linenos" data-linenos=" 922 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-921"><span class="linenos" data-linenos=" 921 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-922"><span class="linenos" data-linenos=" 922 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-923"><span class="linenos" data-linenos=" 923 "></span>            <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-924"><span class="linenos" data-linenos=" 924 "></span>            <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-925"><span class="linenos" data-linenos=" 925 "></span>            <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -6693,7 +6693,7 @@ method.</p>
 </span><span id="pika.channel.Channel--source--__span-0-1114"><span class="linenos" data-linenos="1114 "></span>
 </span><span id="pika.channel.Channel--source--__span-0-1115"><span class="linenos" data-linenos="1115 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1116"><span class="linenos" data-linenos="1116 "></span>                     <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                     <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                     <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1118"><span class="linenos" data-linenos="1118 "></span>                     <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1119"><span class="linenos" data-linenos="1119 "></span>                     <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1120"><span class="linenos" data-linenos="1120 "></span>                     <span class="n">callback</span><span class="p">:</span> <span class="n">_OnQueueUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -10542,7 +10542,7 @@ mode).</p>
 
 <a href="#pika.channel.Channel.exchange_delete" class="headerlink" title="Permanent link">&para;</a></h4>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_delete</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-3">    <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">callback</span><span class="p">:</span> <span class="n"><span title="pika.channel._OnExchangeDeleteCallback">_OnExchangeDeleteCallback</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5"><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
@@ -10572,11 +10572,7 @@ mode).</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -10691,7 +10687,7 @@ and not <code>None</code>.</p>
               <summary>Source code in <code>pika/channel.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.channel.Channel.exchange_delete--source--__span-0-895"><span class="linenos" data-linenos="895 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-896"><span class="linenos" data-linenos="896 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.exchange_delete--source--__span-0-897"><span class="linenos" data-linenos="897 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.exchange_delete--source--__span-0-897"><span class="linenos" data-linenos="897 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-898"><span class="linenos" data-linenos="898 "></span>        <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-899"><span class="linenos" data-linenos="899 "></span>        <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeDeleteCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-900"><span class="linenos" data-linenos="900 "></span><span class="w">    </span><span class="sd">"""</span>
@@ -10727,8 +10723,8 @@ and not <code>None</code>.</p>
 
 <a href="#pika.channel.Channel.exchange_unbind" class="headerlink" title="Permanent link">&para;</a></h4>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_unbind</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6">    <span class="n">callback</span><span class="p">:</span> <span class="n"><span title="pika.channel._OnExchangeUnbindCallback">_OnExchangeUnbindCallback</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -10759,11 +10755,7 @@ and not <code>None</code>.</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -10779,11 +10771,7 @@ and not <code>None</code>.</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -10918,8 +10906,8 @@ not callable and not <code>None</code>.</p>
               <summary>Source code in <code>pika/channel.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.channel.Channel.exchange_unbind--source--__span-0-919"><span class="linenos" data-linenos="919 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-920"><span class="linenos" data-linenos="920 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-921"><span class="linenos" data-linenos="921 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-922"><span class="linenos" data-linenos="922 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-921"><span class="linenos" data-linenos="921 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-922"><span class="linenos" data-linenos="922 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-923"><span class="linenos" data-linenos="923 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-924"><span class="linenos" data-linenos="924 "></span>        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-925"><span class="linenos" data-linenos="925 "></span>        <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -11936,7 +11924,7 @@ mode).</p>
 <a href="#pika.channel.Channel.queue_unbind" class="headerlink" title="Permanent link">&para;</a></h4>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="__span-0-2">    <span class="n">queue</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6">    <span class="n">callback</span><span class="p">:</span> <span class="n"><span title="pika.channel._OnQueueUnbindCallback">_OnQueueUnbindCallback</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -11983,11 +11971,7 @@ mode).</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -12122,7 +12106,7 @@ mode).</p>
               <summary>Source code in <code>pika/channel.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.channel.Channel.queue_unbind--source--__span-0-1115"><span class="linenos" data-linenos="1115 "></span><span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1116"><span class="linenos" data-linenos="1116 "></span>                 <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                 <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                 <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1118"><span class="linenos" data-linenos="1118 "></span>                 <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1119"><span class="linenos" data-linenos="1119 "></span>                 <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1120"><span class="linenos" data-linenos="1120 "></span>                 <span class="n">callback</span><span class="p">:</span> <span class="n">_OnQueueUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -14122,7 +14106,7 @@ method.</p>
 </span><span id="pika.channel.Channel--source--__span-0-894"><span class="linenos" data-linenos=" 894 "></span>
 </span><span id="pika.channel.Channel--source--__span-0-895"><span class="linenos" data-linenos=" 895 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span>
 </span><span id="pika.channel.Channel--source--__span-0-896"><span class="linenos" data-linenos=" 896 "></span>            <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-897"><span class="linenos" data-linenos=" 897 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-897"><span class="linenos" data-linenos=" 897 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-898"><span class="linenos" data-linenos=" 898 "></span>            <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-899"><span class="linenos" data-linenos=" 899 "></span>            <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeDeleteCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="pika.channel.Channel--source--__span-0-900"><span class="linenos" data-linenos=" 900 "></span><span class="w">        </span><span class="sd">"""</span>
@@ -14146,8 +14130,8 @@ method.</p>
 </span><span id="pika.channel.Channel--source--__span-0-918"><span class="linenos" data-linenos=" 918 "></span>
 </span><span id="pika.channel.Channel--source--__span-0-919"><span class="linenos" data-linenos=" 919 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.channel.Channel--source--__span-0-920"><span class="linenos" data-linenos=" 920 "></span>            <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-921"><span class="linenos" data-linenos=" 921 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-922"><span class="linenos" data-linenos=" 922 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-921"><span class="linenos" data-linenos=" 921 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-922"><span class="linenos" data-linenos=" 922 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-923"><span class="linenos" data-linenos=" 923 "></span>            <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-924"><span class="linenos" data-linenos=" 924 "></span>            <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-925"><span class="linenos" data-linenos=" 925 "></span>            <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -14342,7 +14326,7 @@ method.</p>
 </span><span id="pika.channel.Channel--source--__span-0-1114"><span class="linenos" data-linenos="1114 "></span>
 </span><span id="pika.channel.Channel--source--__span-0-1115"><span class="linenos" data-linenos="1115 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1116"><span class="linenos" data-linenos="1116 "></span>                     <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.channel.Channel--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                     <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                     <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1118"><span class="linenos" data-linenos="1118 "></span>                     <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1119"><span class="linenos" data-linenos="1119 "></span>                     <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel--source--__span-0-1120"><span class="linenos" data-linenos="1120 "></span>                     <span class="n">callback</span><span class="p">:</span> <span class="n">_OnQueueUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -19759,7 +19743,7 @@ mode).</p>
 
 <a href="#pika.channel.Channel.exchange_delete" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_delete</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-3">    <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">callback</span><span class="p">:</span> <span class="n"><span title="pika.channel._OnExchangeDeleteCallback">_OnExchangeDeleteCallback</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5"><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
@@ -19789,11 +19773,7 @@ mode).</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -19908,7 +19888,7 @@ and not <code>None</code>.</p>
               <summary>Source code in <code>pika/channel.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.channel.Channel.exchange_delete--source--__span-0-895"><span class="linenos" data-linenos="895 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-896"><span class="linenos" data-linenos="896 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.exchange_delete--source--__span-0-897"><span class="linenos" data-linenos="897 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.exchange_delete--source--__span-0-897"><span class="linenos" data-linenos="897 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-898"><span class="linenos" data-linenos="898 "></span>        <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-899"><span class="linenos" data-linenos="899 "></span>        <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeDeleteCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="pika.channel.Channel.exchange_delete--source--__span-0-900"><span class="linenos" data-linenos="900 "></span><span class="w">    </span><span class="sd">"""</span>
@@ -19944,8 +19924,8 @@ and not <code>None</code>.</p>
 
 <a href="#pika.channel.Channel.exchange_unbind" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_unbind</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6">    <span class="n">callback</span><span class="p">:</span> <span class="n"><span title="pika.channel._OnExchangeUnbindCallback">_OnExchangeUnbindCallback</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -19976,11 +19956,7 @@ and not <code>None</code>.</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -19996,11 +19972,7 @@ and not <code>None</code>.</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -20135,8 +20107,8 @@ not callable and not <code>None</code>.</p>
               <summary>Source code in <code>pika/channel.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.channel.Channel.exchange_unbind--source--__span-0-919"><span class="linenos" data-linenos="919 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-920"><span class="linenos" data-linenos="920 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-921"><span class="linenos" data-linenos="921 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-922"><span class="linenos" data-linenos="922 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-921"><span class="linenos" data-linenos="921 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-922"><span class="linenos" data-linenos="922 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-923"><span class="linenos" data-linenos="923 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-924"><span class="linenos" data-linenos="924 "></span>        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.exchange_unbind--source--__span-0-925"><span class="linenos" data-linenos="925 "></span>        <span class="n">callback</span><span class="p">:</span> <span class="n">_OnExchangeUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
@@ -21153,7 +21125,7 @@ mode).</p>
 <a href="#pika.channel.Channel.queue_unbind" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="__span-0-2">    <span class="n">queue</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6">    <span class="n">callback</span><span class="p">:</span> <span class="n"><span title="pika.channel._OnQueueUnbindCallback">_OnQueueUnbindCallback</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -21200,11 +21172,7 @@ mode).</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -21339,7 +21307,7 @@ mode).</p>
               <summary>Source code in <code>pika/channel.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.channel.Channel.queue_unbind--source--__span-0-1115"><span class="linenos" data-linenos="1115 "></span><span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1116"><span class="linenos" data-linenos="1116 "></span>                 <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                 <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1117"><span class="linenos" data-linenos="1117 "></span>                 <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1118"><span class="linenos" data-linenos="1118 "></span>                 <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1119"><span class="linenos" data-linenos="1119 "></span>                 <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.channel.Channel.queue_unbind--source--__span-0-1120"><span class="linenos" data-linenos="1120 "></span>                 <span class="n">callback</span><span class="p">:</span> <span class="n">_OnQueueUnbindCallback</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>

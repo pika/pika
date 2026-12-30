@@ -6069,7 +6069,7 @@ for details.</p>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-882"><span class="linenos" data-linenos=" 882 "></span>        <span class="p">)</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-883"><span class="linenos" data-linenos=" 883 "></span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-884"><span class="linenos" data-linenos=" 884 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-885"><span class="linenos" data-linenos=" 885 "></span>                        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-885"><span class="linenos" data-linenos=" 885 "></span>                        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-886"><span class="linenos" data-linenos=" 886 "></span>                        <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-887"><span class="linenos" data-linenos=" 887 "></span><span class="w">        </span><span class="sd">"""</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-888"><span class="linenos" data-linenos=" 888 "></span><span class="sd">        Delete the exchange.</span>
@@ -6086,8 +6086,8 @@ for details.</p>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-899"><span class="linenos" data-linenos=" 899 "></span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-900"><span class="linenos" data-linenos=" 900 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-901"><span class="linenos" data-linenos=" 901 "></span>            <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-902"><span class="linenos" data-linenos=" 902 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-903"><span class="linenos" data-linenos=" 903 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-902"><span class="linenos" data-linenos=" 902 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-903"><span class="linenos" data-linenos=" 903 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-904"><span class="linenos" data-linenos=" 904 "></span>            <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-905"><span class="linenos" data-linenos=" 905 "></span>            <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-906"><span class="linenos" data-linenos=" 906 "></span><span class="w">        </span><span class="sd">"""</span>
@@ -6232,7 +6232,7 @@ for details.</p>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1045"><span class="linenos" data-linenos="1045 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1046"><span class="linenos" data-linenos="1046 "></span>            <span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1047"><span class="linenos" data-linenos="1047 "></span>            <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1049"><span class="linenos" data-linenos="1049 "></span>            <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1050"><span class="linenos" data-linenos="1050 "></span>            <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1051"><span class="linenos" data-linenos="1051 "></span><span class="w">        </span><span class="sd">"""</span>
@@ -8676,7 +8676,7 @@ exists</p>
 
 <a href="#pika.adapters.twisted_connection.TwistedChannel.exchange_delete" class="headerlink" title="Permanent link">&para;</a></h4>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_delete</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span> <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="__span-0-3"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="twisted.internet.defer.Deferred">Deferred</span></span><span class="p">[</span><span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
 </span></code></pre></div>
 
@@ -8704,11 +8704,7 @@ exists</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -8788,7 +8784,7 @@ exists</p>
             <details class="mkdocstrings-source">
               <summary>Source code in <code>pika/adapters/twisted_connection.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-884"><span class="linenos" data-linenos="884 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-885"><span class="linenos" data-linenos="885 "></span>                    <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-885"><span class="linenos" data-linenos="885 "></span>                    <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-886"><span class="linenos" data-linenos="886 "></span>                    <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-887"><span class="linenos" data-linenos="887 "></span><span class="w">    </span><span class="sd">"""</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-888"><span class="linenos" data-linenos="888 "></span><span class="sd">    Delete the exchange.</span>
@@ -8817,8 +8813,8 @@ exists</p>
 
 <a href="#pika.adapters.twisted_connection.TwistedChannel.exchange_unbind" class="headerlink" title="Permanent link">&para;</a></h4>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_unbind</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="twisted.internet.defer.Deferred">Deferred</span></span><span class="p">[</span><span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
@@ -8848,7 +8844,7 @@ exists</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span></code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -8864,7 +8860,7 @@ exists</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span></code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -8965,8 +8961,8 @@ exists</p>
               <summary>Source code in <code>pika/adapters/twisted_connection.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-900"><span class="linenos" data-linenos="900 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-901"><span class="linenos" data-linenos="901 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-902"><span class="linenos" data-linenos="902 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-903"><span class="linenos" data-linenos="903 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-902"><span class="linenos" data-linenos="902 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-903"><span class="linenos" data-linenos="903 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-904"><span class="linenos" data-linenos="904 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-905"><span class="linenos" data-linenos="905 "></span>        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-906"><span class="linenos" data-linenos="906 "></span><span class="w">    </span><span class="sd">"""</span>
@@ -9868,7 +9864,7 @@ removes the reference to the queue object after it gets deleted on the server.</
 <a href="#pika.adapters.twisted_connection.TwistedChannel.queue_unbind" class="headerlink" title="Permanent link">&para;</a></h4>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="__span-0-2">    <span class="n">queue</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="twisted.internet.defer.Deferred">Deferred</span></span><span class="p">[</span><span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
@@ -9914,7 +9910,7 @@ removes the reference to the queue object after it gets deleted on the server.</
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -10016,7 +10012,7 @@ removes the reference to the queue object after it gets deleted on the server.</
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1045"><span class="linenos" data-linenos="1045 "></span><span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1046"><span class="linenos" data-linenos="1046 "></span>        <span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1047"><span class="linenos" data-linenos="1047 "></span>        <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1049"><span class="linenos" data-linenos="1049 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1050"><span class="linenos" data-linenos="1050 "></span>        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1051"><span class="linenos" data-linenos="1051 "></span><span class="w">    </span><span class="sd">"""</span>
@@ -12398,7 +12394,7 @@ for details.</p>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-882"><span class="linenos" data-linenos=" 882 "></span>        <span class="p">)</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-883"><span class="linenos" data-linenos=" 883 "></span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-884"><span class="linenos" data-linenos=" 884 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-885"><span class="linenos" data-linenos=" 885 "></span>                        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-885"><span class="linenos" data-linenos=" 885 "></span>                        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-886"><span class="linenos" data-linenos=" 886 "></span>                        <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-887"><span class="linenos" data-linenos=" 887 "></span><span class="w">        </span><span class="sd">"""</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-888"><span class="linenos" data-linenos=" 888 "></span><span class="sd">        Delete the exchange.</span>
@@ -12415,8 +12411,8 @@ for details.</p>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-899"><span class="linenos" data-linenos=" 899 "></span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-900"><span class="linenos" data-linenos=" 900 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-901"><span class="linenos" data-linenos=" 901 "></span>            <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-902"><span class="linenos" data-linenos=" 902 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-903"><span class="linenos" data-linenos=" 903 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-902"><span class="linenos" data-linenos=" 902 "></span>            <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-903"><span class="linenos" data-linenos=" 903 "></span>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-904"><span class="linenos" data-linenos=" 904 "></span>            <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-905"><span class="linenos" data-linenos=" 905 "></span>            <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-906"><span class="linenos" data-linenos=" 906 "></span><span class="w">        </span><span class="sd">"""</span>
@@ -12561,7 +12557,7 @@ for details.</p>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1045"><span class="linenos" data-linenos="1045 "></span>    <span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1046"><span class="linenos" data-linenos="1046 "></span>            <span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1047"><span class="linenos" data-linenos="1047 "></span>            <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>            <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1049"><span class="linenos" data-linenos="1049 "></span>            <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1050"><span class="linenos" data-linenos="1050 "></span>            <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel--source--__span-0-1051"><span class="linenos" data-linenos="1051 "></span><span class="w">        </span><span class="sd">"""</span>
@@ -16076,7 +16072,7 @@ exists</p>
 
 <a href="#pika.adapters.twisted_connection.TwistedChannel.exchange_delete" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_delete</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="__span-0-2">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span> <span class="n">if_unused</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span>
 </span><span id="__span-0-3"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="twisted.internet.defer.Deferred">Deferred</span></span><span class="p">[</span><span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
 </span></code></pre></div>
 
@@ -16104,11 +16100,7 @@ exists</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
-                  </span>
-                  <span class="doc-param-default">
-                    <b>DEFAULT:</b>
-                      <code>None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -16188,7 +16180,7 @@ exists</p>
             <details class="mkdocstrings-source">
               <summary>Source code in <code>pika/adapters/twisted_connection.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-884"><span class="linenos" data-linenos="884 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_delete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-885"><span class="linenos" data-linenos="885 "></span>                    <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-885"><span class="linenos" data-linenos="885 "></span>                    <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-886"><span class="linenos" data-linenos="886 "></span>                    <span class="n">if_unused</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-887"><span class="linenos" data-linenos="887 "></span><span class="w">    </span><span class="sd">"""</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_delete--source--__span-0-888"><span class="linenos" data-linenos="888 "></span><span class="sd">    Delete the exchange.</span>
@@ -16217,8 +16209,8 @@ exists</p>
 
 <a href="#pika.adapters.twisted_connection.TwistedChannel.exchange_unbind" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">exchange_unbind</span><span class="p">(</span>
-</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
+</span><span id="__span-0-2">    <span class="n">destination</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">source</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="twisted.internet.defer.Deferred">Deferred</span></span><span class="p">[</span><span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
@@ -16248,7 +16240,7 @@ exists</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span></code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -16264,7 +16256,7 @@ exists</p>
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span></code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -16365,8 +16357,8 @@ exists</p>
               <summary>Source code in <code>pika/adapters/twisted_connection.py</code></summary>
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-900"><span class="linenos" data-linenos="900 "></span><span class="k">def</span><span class="w"> </span><span class="nf">exchange_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-901"><span class="linenos" data-linenos="901 "></span>        <span class="bp">self</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-902"><span class="linenos" data-linenos="902 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-903"><span class="linenos" data-linenos="903 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-902"><span class="linenos" data-linenos="902 "></span>        <span class="n">destination</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-903"><span class="linenos" data-linenos="903 "></span>        <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-904"><span class="linenos" data-linenos="904 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-905"><span class="linenos" data-linenos="905 "></span>        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.exchange_unbind--source--__span-0-906"><span class="linenos" data-linenos="906 "></span><span class="w">    </span><span class="sd">"""</span>
@@ -17268,7 +17260,7 @@ removes the reference to the queue object after it gets deleted on the server.</
 <a href="#pika.adapters.twisted_connection.TwistedChannel.queue_unbind" class="headerlink" title="Permanent link">&para;</a></h3>
 <div class="doc-signature highlight"><pre><span></span><code><span id="__span-0-1"><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="__span-0-2">    <span class="n">queue</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
-</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="__span-0-3">    <span class="n">exchange</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="bytes">bytes</span></span><span class="p">,</span>
 </span><span id="__span-0-4">    <span class="n">routing_key</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-5">    <span class="n">arguments</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="__span-0-6"><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="twisted.internet.defer.Deferred">Deferred</span></span><span class="p">[</span><span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
@@ -17314,7 +17306,7 @@ removes the reference to the queue object after it gets deleted on the server.</
               <p>
                   <span class="doc-param-annotation">
                     <b>TYPE:</b>
-                      <code><span title="str">str</span> | None</code>
+                      <code><span title="str">str</span> | <span title="bytes">bytes</span></code>
                   </span>
               </p>
             </td>
@@ -17416,7 +17408,7 @@ removes the reference to the queue object after it gets deleted on the server.</
               <div class="highlight"><pre><span></span><code><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1045"><span class="linenos" data-linenos="1045 "></span><span class="k">def</span><span class="w"> </span><span class="nf">queue_unbind</span><span class="p">(</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1046"><span class="linenos" data-linenos="1046 "></span>        <span class="bp">self</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1047"><span class="linenos" data-linenos="1047 "></span>        <span class="n">queue</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-</span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1048"><span class="linenos" data-linenos="1048 "></span>        <span class="n">exchange</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">bytes</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1049"><span class="linenos" data-linenos="1049 "></span>        <span class="n">routing_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1050"><span class="linenos" data-linenos="1050 "></span>        <span class="n">arguments</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">defer</span><span class="o">.</span><span class="n">Deferred</span><span class="p">[</span><span class="n">Any</span><span class="p">]:</span>
 </span><span id="pika.adapters.twisted_connection.TwistedChannel.queue_unbind--source--__span-0-1051"><span class="linenos" data-linenos="1051 "></span><span class="w">    </span><span class="sd">"""</span>
