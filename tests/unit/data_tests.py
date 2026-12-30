@@ -136,7 +136,7 @@ class DataTests(unittest.TestCase):
     ])
 
     def test_decode_bytes(self):
-        input = (b'\x00\x00\x00\x01'
+        input = (b'\x00\x00\x00\x11'
                  b'\x05bytesx\x00\x00\x00\x06foobar')
         result = data.decode_table(input, 0)
         self.assertEqual(result, ({'bytes': b'foobar'}, 21))
@@ -144,7 +144,7 @@ class DataTests(unittest.TestCase):
     # b'\x08shortints\x04\xd2'
     # ('shortint', 1234),
     def test_decode_shortint(self):
-        input = (b'\x00\x00\x00\x01'
+        input = (b'\x00\x00\x00\x0c'
                  b'\x08shortints\x04\xd2')
         result = data.decode_table(input, 0)
         self.assertEqual(result, ({'shortint': 1234}, 16))
@@ -717,6 +717,29 @@ class DataTests(unittest.TestCase):
             self.assertEqual(offset, 15)
             decoded[seconds] = result['k']
         self.assertEqual(decoded, {seconds: seconds for seconds in values})
+
+    def test_decode_table_rejects_a_value_past_the_declared_length(self):
+        # The entry starts inside the declared 1-byte table but ends past it;
+        # decoding it would read bytes that belong to whatever follows (#1939).
+        encoded = b'\x00\x00\x00\x01\x08shortints\x04\xd2'
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'past the declared table length'):
+            data.decode_table(encoded, 0)
+
+    def test_decode_array_rejects_a_value_past_the_declared_length(self):
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'past the declared array length'):
+            data.decode_value(b'A\x00\x00\x00\x01s\x04\xd2', 0)
+
+    def test_decode_table_rejects_a_nested_table_past_its_length(self):
+        # The outer table is sized for the inner entry as written, so only
+        # the inner table's declared length is overrun.
+        inner = b'F\x00\x00\x00\x01\x08shortints\x04\xd2'
+        body = b'\x01k' + inner
+        encoded = struct.pack('>I', len(body)) + body
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'past the declared table length'):
+            data.decode_table(encoded, 0)
 
     def test_decode_table_decodes_nesting_at_the_limit(self):
         for kinds in ('F', 'A', 'FA', 'AF'):
