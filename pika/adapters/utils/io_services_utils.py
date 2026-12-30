@@ -803,7 +803,7 @@ class _AsyncTransportBase(AbstractStreamTransport):
         Consumes up to `self._MAX_CONSUME_BYTES` to prevent event starvation or until state becomes
         inactive (e.g., `protocol.data_received()` callback aborts the transport)
 
-        :returns: `_recv_would_block()`'s verdict when `recv()` would block, else None
+        :returns: The verdict of `_recv_would_block()` when `recv()` would block, else None
         :raises: Whatever the corresponding `sock.recv()` raises, except would-block errors
         :raises: Whatever the `protocol.data_received()` callback raises
         :raises _AsyncTransportBase.RxEndOfFile: upon shutdown of input stream
