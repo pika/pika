@@ -2602,6 +2602,11 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
                 with self.assertRaisesRegex(TimeoutError,
                                             'the channel is closing'):
                     call(ch)
+                # Scheduled on the IOLoop, not run on the caller.
+                self.assertIn('_close', [
+                    c[0][0].__name__
+                    for c in wrapper._schedule_unchecked.call_args_list
+                ])
                 raw_ch._close_now.assert_called_once_with(
                     spec.PRECONDITION_FAILED,
                     f'Timed out waiting for an RPC reply ({name})')
@@ -2610,6 +2615,18 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
                                     exceptions.ChannelClosedByClient(
                                         spec.PRECONDITION_FAILED, 'timed out'))
                 shutdown.assert_called_once_with(wait=False)
+
+    def test_a_failing_close_after_a_timeout_is_logged_not_raised(self):
+        ch, raw_ch, wrapper = self._make_channel()
+        raw_ch.is_closing = False
+        raw_ch._close_now.side_effect = RuntimeError('close failed')
+        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+        with self.assertLogs(
+                'pika.adapters.thread_safe_connection',
+                level='DEBUG') as logs, self.assertRaises(TimeoutError):
+            ch.queue_declare('q', timeout=0.05)
+        self.assertTrue(
+            any('after a timeout failed' in line for line in logs.output))
 
     def test_basic_qos_raises_timeout_error(self):
         ch, raw_ch, wrapper = self._make_channel()
