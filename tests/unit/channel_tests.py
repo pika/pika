@@ -1203,6 +1203,14 @@ class ChannelTests(unittest.TestCase):
         self.obj.close()
         self.assertTrue(self.obj.is_closing)
 
+    def test_close_of_a_closing_or_closed_channel_reports_its_state_not_the_reason(
+            self):
+        for state in (self.obj.CLOSING, self.obj.CLOSED):
+            with self.subTest(state=state):
+                self.obj._set_state(state)
+                with self.assertRaises(exceptions.ChannelWrongStateError):
+                    self.obj.close(reply_text='x' * 256)
+
     def test_close_with_unencodable_reply_text_while_blocking_leaves_channel_open(
             self):
         self.obj._set_state(self.obj.OPEN)
