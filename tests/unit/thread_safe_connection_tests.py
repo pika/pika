@@ -5740,6 +5740,9 @@ class InvalidTimeoutTests(_ConnectionHarness, unittest.TestCase):
                 conn, _mock_conn, mock_ioloop = self._make_connection()
                 getattr(conn, name)(timeout=float('nan'))
                 mock_ioloop.add_callback_threadsafe.assert_called()
+                # A NaN budget reads as spent, not as a deadline that never arrives.
+                self.assertIn('the broker was never asked',
+                              str(conn._closed_reason))
 
     def test_channel_methods_refuse_a_nan_timeout_before_sending(self):
         calls = {
