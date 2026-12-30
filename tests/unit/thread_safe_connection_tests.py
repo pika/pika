@@ -1480,10 +1480,24 @@ class ChannelTests(unittest.TestCase):
         ch, _raw_ch, wrapper = self._gated_channel()
         gate = wrapper._publish_gate
         gate.set_writing_paused(True)
-        started = time.monotonic()
-        with self.assertRaisesRegex(TimeoutError, 'not sent'):
-            ch.basic_publish('ex', 'rk', b'body', timeout=0.05)
-        self.assertLess(time.monotonic() - started, 1)
+        raised = []
+
+        def publish():
+            try:
+                ch.basic_publish('ex', 'rk', b'body', timeout=0.05)
+            except BaseException as exc:
+                raised.append(exc)
+
+        # On a thread, so a timeout that never fires fails here instead of hanging the suite.
+        publisher = threading.Thread(target=publish, daemon=True)
+        publisher.start()
+        publisher.join(timeout=5)
+        if publisher.is_alive():
+            gate.set_writing_paused(False)
+            self.fail('basic_publish(timeout=0.05) did not time out')
+        self.assertEqual(len(raised), 1)
+        self.assertIsInstance(raised[0], TimeoutError)
+        self.assertIn('not sent', str(raised[0]))
         wrapper._schedule_unchecked.assert_not_called()
         self.assertEqual(gate.pending(), (0, 0))
         self.assertEqual(dict(gate._waiters), {})
