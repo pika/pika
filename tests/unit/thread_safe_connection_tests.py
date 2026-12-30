@@ -4444,6 +4444,30 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         mock_conn._terminate_stream.assert_called_once_with(crash)
         self.assertEqual(len(starts), 2)
         self.assertEqual(closed, [crash])
+        self.assertTrue(conn._ioloop_crashed)
+
+    def test_an_interrupt_while_closing_after_a_crash_is_raised(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        late = KeyboardInterrupt()
+        with self.assertLogs(
+                'pika.adapters.thread_safe_connection',
+                'ERROR'), self.assertRaises(KeyboardInterrupt) as ctx:
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        [RuntimeError('crash'), late])
+        self.assertIs(ctx.exception, late)
+        # Raised as itself, not as a consequence of the crash it interrupted.
+        self.assertTrue(ctx.exception.__suppress_context__)
+        self.assertTrue(conn._connection_pool_shutdown)
+
+    def test_a_crash_after_the_connection_closed_does_not_close_it_again(self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn.is_closed = True
+        mock_ioloop.start.reset_mock()
+        with self.assertLogs('pika.adapters.thread_safe_connection', 'ERROR'):
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        RuntimeError('crash'))
+        mock_conn._terminate_stream.assert_not_called()
+        self.assertEqual(mock_ioloop.start.call_count, 1)
 
     def test_the_crash_reason_is_the_exception_the_callback_raised(self):
         exc = RuntimeError('from a callback')
