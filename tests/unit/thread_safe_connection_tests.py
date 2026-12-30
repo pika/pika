@@ -5618,6 +5618,28 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
 
         assert_closed()
 
+    def test_interrupt_during_select_connection_init_shuts_down_pool(self):
+        pools = []
+        real_pool = _BoundedWorkPool
+
+        def recording_pool(*args, **kwargs):
+            pool = real_pool(*args, **kwargs)
+            pools.append(pool)
+            return pool
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection._BoundedWorkPool',
+                      side_effect=recording_pool))
+            stack.enter_context(
+                patch('pika.adapters.thread_safe_connection.SelectConnection',
+                      side_effect=KeyboardInterrupt))
+            stack.enter_context(self.assertRaises(KeyboardInterrupt))
+            Connection(ConnectionParameters('127.0.0.1', 1))
+
+        self.assertEqual(len(pools), 1)
+        self.assertTrue(pools[0]._shutdown)
+
     def test_thread_start_failure_closes_ioloop_and_shuts_down_pool(self):
         pairs = []
         pools = []
@@ -5680,6 +5702,17 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
             pools.append(pool)
             return pool
 
+        from pika.adapters.select_connection import IOLoop as SelectIOLoop
+        ioloop_starts = []
+
+        def recording_start(loop_self):
+            ioloop_starts.append(loop_self)
+
+        # Outlives the ExitStack, because the gated thread runs after it exits.
+        start_patch = patch.object(SelectIOLoop, 'start', recording_start)
+        start_patch.start()
+        self.addCleanup(start_patch.stop)
+
         class InterruptedBeforeBodyThread(real_thread):
 
             def __init__(self, *args, **kwargs):
@@ -5734,6 +5767,8 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
         self.assertEqual(len(spawned), 1)
         self.assertFalse(spawned[0].is_alive())
         self.assertEqual(errors, [])
+        # A late thread that started the closed IOLoop would crash and log, not raise.
+        self.assertEqual(ioloop_starts, [])
 
     def test_thread_start_interrupt_after_ioloop_enters_stops_and_joins(self):
         pairs = []
