@@ -738,7 +738,9 @@ class Channel:
     .. rubric:: IOLoop-thread callbacks
 
     Callables passed directly to
-    [`add_callback_threadsafe`][pika.adapters.thread_safe_connection.Connection.add_callback_threadsafe] still run
+    [`add_callback_threadsafe`][pika.adapters.thread_safe_connection.Connection.add_callback_threadsafe], and
+    callbacks registered with
+    [`add_on_close_callback`][pika.adapters.thread_safe_connection.Channel.add_on_close_callback], run
     on the IOLoop thread.  These must return quickly and must not call
     blocking channel methods (which would deadlock).
     """
@@ -761,6 +763,8 @@ class Channel:
         )
         self._pool_shutdown = False
         self._close_reason: BaseException | None = None
+        self._close_listeners: list[Callable[[Channel, BaseException],
+                                             None]] = []
         self._next_publish_seq_no: int | None = None
         self._confirm_select_ok: frame.Method[
             spec.Confirm.SelectOk] | None = None
@@ -1001,12 +1005,13 @@ class Channel:
 
     def _on_broker_close(self, _channel, reason) -> None:
         """
-        Drop this channel from tracking when the broker closes it on its own.
+        Run the close callbacks, and drop this channel from tracking when the broker closes it.
 
         Registered once per channel, on the IOLoop thread, right after the channel opens.  A client
         close - a user [`close`][pika.adapters.thread_safe_connection.Channel.close], or the per-channel closes a graceful [`Connection.close`][pika.adapters.thread_safe_connection.Connection.close]
         issues - reports [`ChannelClosedByClient`][pika.exceptions.ChannelClosedByClient] and is left to
-        [`_shutdown_pool`][pika.adapters.thread_safe_connection.Channel._shutdown_pool], so this handles only broker- or error-initiated closes.  Without it
+        [`_shutdown_pool`][pika.adapters.thread_safe_connection.Channel._shutdown_pool], so this drops only broker- or error-initiated closes from tracking; every close runs
+        the callbacks registered with [`add_on_close_callback`][pika.adapters.thread_safe_connection.Channel.add_on_close_callback].  Without the drop
         those channels stay in ``_channels`` (with their pool, worker thread, raw channel and
         per-RPC callbacks) until the connection itself is torn down - the leak #1688 describes,
         reached through a close path [`_shutdown_pool`][pika.adapters.thread_safe_connection.Channel._shutdown_pool] never sees.
@@ -1021,30 +1026,29 @@ class Channel:
         :param _channel: The raw channel reporting the close (unused).
         :param reason: The exception describing why the channel closed.
         """
+        from pika.exceptions import ChannelClosedByClient
+        if (not isinstance(reason, ChannelClosedByClient) and
+                self._claim_pool_shutdown()):
+            self._consumer_work_pool.shutdown(wait=False)
+        self._notify_close_listeners(reason)
+
+    def _notify_close_listeners(self, reason: BaseException) -> None:
+        """
+        Record *reason* as the channel's close reason, unless one is recorded, and run each close
+        callback once with the recorded reason.
+
+        :param reason: The exception describing why the channel closed.
+        """
         with self._wrapper._channel_waiters_lock:
             if self._close_reason is None:
                 self._close_reason = reason
-        from pika.exceptions import ChannelClosedByClient
-        if isinstance(reason, ChannelClosedByClient):
-            return
-        if self._claim_pool_shutdown():
-            self._consumer_work_pool.shutdown(wait=False)
-
-    def _stored_close_reason(self) -> BaseException | None:
-        """Return the stored close reason if this channel is closed, else ``None``."""
-        with self._wrapper._channel_waiters_lock:
-            if self._close_reason is not None:
-                return self._close_reason
-            wrapper_reason = self._wrapper._closed_reason
-        if self._channel.is_closed:
-            raw_reason = getattr(self._channel, '_closing_reason', None)
-            if isinstance(raw_reason, BaseException):
-                return raw_reason
-            if wrapper_reason is not None:
-                return wrapper_reason
-            from pika.exceptions import ChannelWrongStateError
-            return ChannelWrongStateError('Channel is closed.')
-        return wrapper_reason
+            reason = self._close_reason
+            listeners, self._close_listeners = self._close_listeners, []
+            if listeners:
+                self._wrapper._close_listening_channels.remove(self)
+        for callback in listeners:
+            self._safe_dispatch('channel close callback', callback, self,
+                                reason)
 
     def _register_waiter(self) -> tuple[Event, list[BaseException | None]]:
         """
@@ -1494,56 +1498,35 @@ class Channel:
 
         self._wrapper._schedule_unchecked(_register)
 
-    def add_on_close_callback(self, callback) -> None:
+    def add_on_close_callback(
+            self, callback: Callable[[Channel, BaseException], None]) -> None:
         """
-        Register a callback notified once when the channel closes.
+        Register a callback to run once when the channel closes.
 
-        Called once with ``callback(channel, reason)`` where *channel* is this
-        [`Channel`][pika.adapters.thread_safe_connection.Channel] and *reason* is
-        the exception describing why it closed.  Runs on the IOLoop thread, so
-        it does not wait behind deliveries queued on the consumer work pool and
-        must return quickly without calling blocking channel methods.
-
-        If the channel is already closed when this is called, *callback* is
-        invoked immediately with the stored close reason.
+        *callback* is called as ``callback(channel, reason)``, where *channel* is this
+        [`Channel`][pika.adapters.thread_safe_connection.Channel] and *reason* is the exception
+        describing the close: [`ChannelClosedByBroker`][pika.exceptions.ChannelClosedByBroker],
+        [`ChannelClosedByClient`][pika.exceptions.ChannelClosedByClient], or the connection's close
+        reason when the connection ends first. It runs on the IOLoop thread, ahead of any
+        deliveries still queued on the consumer work pool, so it must return quickly and must not
+        call blocking channel methods. If the channel or its connection has already closed,
+        *callback* runs at once on the calling thread. Registering the same callable twice runs it
+        twice. An exception it raises is logged.
 
         Safe to call from any thread.
 
-        :param callback:``callback(channel, reason)`` where *channel* is this
-            [`Channel`][pika.adapters.thread_safe_connection.Channel] and *reason* is
-            the close exception.
+        :param callback: ``callback(channel, reason)``.
         :raises TypeError: if *callback* is not callable.
         """
         validators.require_callback(callback, 'callback')
-
-        called = False
-
-        def _dispatch(reason: BaseException) -> None:
-            nonlocal called
-            if called:
+        with self._wrapper._channel_waiters_lock:
+            reason = self._close_reason or self._wrapper._closed_reason
+            if reason is None:
+                if not self._close_listeners:
+                    self._wrapper._close_listening_channels.append(self)
+                self._close_listeners.append(callback)
                 return
-            called = True
-            self._safe_dispatch('close listener', callback, self, reason)
-
-        reason = self._stored_close_reason()
-        if reason is not None:
-            _dispatch(reason)
-            return
-
-        def _wrapped(_raw_ch, close_reason) -> None:
-            _dispatch(close_reason)
-
-        def _register() -> None:
-            stored = self._stored_close_reason()
-            if stored is not None:
-                _dispatch(stored)
-                return
-            try:
-                self._channel.add_on_close_callback(_wrapped)
-            except Exception:
-                LOGGER.warning('add_on_close_callback failed', exc_info=True)
-
-        self._wrapper._schedule_unchecked(_register)
+        self._safe_dispatch('channel close callback', callback, self, reason)
 
     def add_on_return_callback(self, callback) -> None:
         """
@@ -2378,6 +2361,8 @@ class Connection:
         self._blocking_waiters: list[tuple[threading.Event,
                                            list[BaseException | None]]] = []
         self._channels: list[Channel] = []
+        # Channels with pending close callbacks, including ones `_channels` dropped.
+        self._close_listening_channels: list[Channel] = []
         self._publish_gate = _PublishGate(
             _AsyncTransportBase._WRITE_HIGH_WATER_BYTES)
         self._unsent_reported = False
@@ -2519,6 +2504,8 @@ class Connection:
         for label, step in (
             ('report unsent publishes',
              lambda: self._warn_unsent_publishes(final=True)),
+            ('run the channel close callbacks',
+             self._notify_remaining_close_listeners),
             ('drain the pools', self._drain_pools_after_ioloop),
             ('close the IOLoop', self._connection.ioloop.close),
         ):
@@ -2532,6 +2519,23 @@ class Connection:
                 failed = failed or error
         if failed is not None and not contain:
             raise failed
+
+    def _notify_remaining_close_listeners(self) -> None:
+        """
+        Run the close callbacks of every channel whose raw close never fired, with the connection's
+        close reason.
+
+        A crashed or force-closed IOLoop stops with channels still open or closing. Once a channel
+        exists, every path that reaches here records `_closed_reason` first, so a registration made
+        after this snapshot runs at once instead of being queued.
+        """
+        with self._channel_waiters_lock:
+            channels = list(self._close_listening_channels)
+            reason = self._closed_reason
+        if reason is None:
+            reason = AMQPConnectionError('IOLoop thread ended')
+        for ch in channels:
+            ch._notify_close_listeners(reason)
 
     def _drain_pools_after_ioloop(self) -> None:
         """
@@ -2718,11 +2722,19 @@ class Connection:
             self._channels.append(ch)
         # Register the broker-close hook on the IOLoop thread, where the raw
         # channel's callback stack is safe to mutate.  A broker close arriving
-        # in the brief gap before this runs simply falls back to the
-        # connection-shutdown sweep, which still drops the channel from
-        # tracking.
-        self._schedule_unchecked(
-            lambda: ch._channel.add_on_close_callback(ch._on_broker_close))
+        # in the brief gap before this runs has already fired the raw
+        # callbacks, so the hook is run directly.
+        def _hook_broker_close() -> None:
+            from pika.exceptions import ChannelWrongStateError
+            raw = ch._channel
+            if raw.is_closed:
+                ch._on_broker_close(
+                    raw, raw._closing_reason or
+                    ChannelWrongStateError('Channel is closed.'))
+            else:
+                raw.add_on_close_callback(ch._on_broker_close)
+
+        self._schedule_unchecked(_hook_broker_close)
         return ch
 
     def close(self, timeout: float | None = 10) -> None:

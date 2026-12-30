@@ -8,7 +8,7 @@ import time
 import traceback
 import unittest
 import weakref
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import ANY, MagicMock, call, patch
 
 from pika import ConnectionParameters, exceptions, frame, spec
 from pika.adapters.select_connection import _PollerBase
@@ -3656,7 +3656,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock()
+            mock_raw_ch = MagicMock(is_closed=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -3678,7 +3678,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock()
+            mock_raw_ch = MagicMock(is_closed=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -3720,7 +3720,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock()
+            mock_raw_ch = MagicMock(is_closed=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -3781,7 +3781,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock()
+            mock_raw_ch = MagicMock(is_closed=False)
             mock_conn.channel.side_effect = lambda on_open_callback: on_open_callback(
                 mock_raw_ch)
             cb()
@@ -4156,7 +4156,7 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
         _shutdown_all_consumer_pools() had already run, leaking the per-channel consumer pool.
         """
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
-        mock_raw_ch = MagicMock()
+        mock_raw_ch = MagicMock(is_closed=False)
         reason = Exception('connection lost')
 
         def execute_and_close(cb):
@@ -4521,7 +4521,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         def execute_scheduled(cb):
             # The callback calls connection.channel(on_open_callback=...)
             # We intercept that and immediately fire on_open_callback.
-            mock_raw_ch = MagicMock()
+            mock_raw_ch = MagicMock(is_closed=False)
 
             def fake_channel(on_open_callback):
                 on_open_callback(mock_raw_ch)
@@ -4538,7 +4538,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         conn, mock_conn, mock_ioloop = self._make_connection()
 
         def execute_scheduled(cb):
-            mock_raw_ch = MagicMock()
+            mock_raw_ch = MagicMock(is_closed=False)
 
             def fake_channel(on_open_callback):
                 on_open_callback(mock_raw_ch)
@@ -5675,189 +5675,152 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
 class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
     """Tests for thread-safe Channel.add_on_close_callback (#1933)."""
 
+    _make_connection_with_crashed_ioloop = (
+        ConnectionTests._make_connection_with_crashed_ioloop)
+
     def _make_channel(self):
+        conn, _mock_conn, _mock_ioloop = self._make_exited_connection()
         raw_ch = MagicMock()
-        raw_ch.channel_number = 1
-        raw_ch._marshal_publish.side_effect = _marshal_publish
-        raw_ch.is_open = True
         raw_ch.is_closed = False
-        raw_ch._closing_reason = None
-        wrapper = MagicMock()
-        wrapper._closed_reason = None
-        wrapper._closed_reason_tb = None
-        wrapper._channel_waiters_lock = threading.Lock()
-        wrapper._blocking_waiters = []
-        wrapper._connection._error = None
-        wrapper._publish_gate = _PublishGate(1 << 30)
-        return Channel(raw_ch, wrapper), raw_ch, wrapper
+        return Channel(raw_ch, conn), raw_ch, conn
 
     def test_requires_callable(self):
-        ch, raw_ch, _wrapper = self._make_channel()
+        ch, _raw_ch, _conn = self._make_channel()
         for bad in (None, 123, 'not-callable'):
             with self.subTest(bad=bad), self.assertRaises(TypeError):
                 ch.add_on_close_callback(bad)
-        raw_ch.is_closed = True
-        raw_ch._closing_reason = exceptions.ChannelClosedByClient(200, 'bye')
-        with self.assertRaises(TypeError):
-            ch.add_on_close_callback('not-callable')
 
-    def test_routes_through_schedule_unchecked(self):
-        ch, raw_ch, wrapper = self._make_channel()
-        ch.add_on_close_callback(MagicMock())
-        wrapper._schedule_unchecked.assert_called_once()
-        raw_ch.add_on_close_callback.assert_not_called()
-
-    def test_runs_once_inline_on_ioloop_thread_for_broker_and_client_close(
-            self):
+    def test_runs_once_with_the_reason_for_broker_and_client_close(self):
         for reason in (
                 exceptions.ChannelClosedByBroker(406, 'PRECONDITION_FAILED'),
                 exceptions.ChannelClosedByClient(200, 'Normal shutdown'),
         ):
             with self.subTest(reason=type(reason).__name__):
-                ch, raw_ch, wrapper = self._make_channel()
-                ioloop_thread = []
-                received = []
-
-                def user_cb(channel,
-                            close_reason,
-                            threads=ioloop_thread,
-                            events=received):
-                    threads.append(threading.current_thread())
-                    events.append((channel, close_reason))
-
-                def run_on_ioloop(cb):
-                    cb()
-
-                wrapper._schedule_unchecked.side_effect = run_on_ioloop
-                ch.add_on_close_callback(user_cb)
-                raw_ch.add_on_close_callback.assert_called_once()
-                wrapped = raw_ch.add_on_close_callback.call_args[0][0]
-
-                # Triggering twice stays idempotent; runs inline (not on consumer pool).
-                wrapped(raw_ch, reason)
-                wrapped(raw_ch, reason)
-
-                self.assertEqual(len(received), 1)
-                self.assertIs(received[0][0], ch)
-                self.assertIs(received[0][1], reason)
-                self.assertIs(ioloop_thread[0], threading.current_thread())
-                ch._consumer_work_pool.shutdown(wait=True)
-
-    def test_already_closed_calls_immediately_with_stored_reason(self):
-        broker_err = exceptions.ChannelClosedByBroker(406, 'unknown tag')
-        client_err = exceptions.ChannelClosedByClient(200, 'Normal shutdown')
-        conn_err = AMQPConnectionError('connection dropped')
-
-        # Case 1: closed via _on_broker_close (broker close or client close)
-        for reason in (broker_err, client_err):
-            with self.subTest(source='on_broker_close', reason=reason):
-                ch, raw_ch, wrapper = self._make_channel()
-                ch._on_broker_close(raw_ch, reason)
-                raw_ch.is_closed = True
+                ch, raw_ch, _conn = self._make_channel()
                 received = []
                 ch.add_on_close_callback(
                     lambda c, r, events=received: events.append((c, r)))
+
+                ch._on_broker_close(raw_ch, reason)
+                ch._on_broker_close(raw_ch, reason)
+
                 self.assertEqual(received, [(ch, reason)])
-                wrapper._schedule_unchecked.assert_not_called()
 
-        # Case 2: raw channel already closed with stored _closing_reason
-        with self.subTest(source='raw_channel'):
-            ch, raw_ch, wrapper = self._make_channel()
-            raw_ch.is_closed = True
-            raw_ch._closing_reason = broker_err
-            received = []
-            ch.add_on_close_callback(lambda c, r: received.append((c, r)))
-            self.assertEqual(received, [(ch, broker_err)])
-            wrapper._schedule_unchecked.assert_not_called()
+    def test_each_registration_runs(self):
+        ch, raw_ch, _conn = self._make_channel()
+        callback = MagicMock()
+        ch.add_on_close_callback(callback)
+        ch.add_on_close_callback(callback)
+        reason = exceptions.ChannelClosedByBroker(406, 'unknown tag')
 
-        # Case 3: connection already closed (dead IOLoop)
-        with self.subTest(source='connection_closed'):
-            ch, _raw_ch, wrapper = self._make_channel()
-            wrapper._closed_reason = conn_err
-            received = []
-            ch.add_on_close_callback(lambda c, r: received.append((c, r)))
-            self.assertEqual(received, [(ch, conn_err)])
-            wrapper._schedule_unchecked.assert_not_called()
-
-    def test_prefers_channel_close_reason_over_later_connection_reason(self):
-        ch, raw_ch, wrapper = self._make_channel()
-        channel_reason = exceptions.ChannelClosedByBroker(406, 'channel error')
-        conn_reason = exceptions.ConnectionClosedByClient(200, 'shutdown')
-        ch._on_broker_close(raw_ch, channel_reason)
-        wrapper._closed_reason = conn_reason
-
-        received = []
-        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
-        self.assertEqual(received, [(ch, channel_reason)])
-
-    def test_fires_when_closed_before_scheduled_registration_runs(self):
-        """A close arriving right after opening must not miss an in-flight registration."""
-        ch, raw_ch, wrapper = self._make_channel()
-        reason = exceptions.ChannelClosedByBroker(404, 'NOT_FOUND')
-        scheduled = []
-        wrapper._schedule_unchecked.side_effect = scheduled.append
-
-        received = []
-        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
-        self.assertEqual(received, [])
-        self.assertEqual(len(scheduled), 1)
-
-        # Broker closes channel before the IOLoop drains the registration callback.
         ch._on_broker_close(raw_ch, reason)
-        raw_ch.is_closed = True
-        raw_ch._closing_reason = reason
 
-        scheduled[0]()
+        self.assertEqual(callback.call_args_list, [call(ch, reason)] * 2)
+
+    def test_a_closed_channel_runs_the_callback_at_once_with_its_reason(self):
+        ch, raw_ch, conn = self._make_channel()
+        reason = exceptions.ChannelClosedByBroker(406, 'unknown tag')
+        ch._on_broker_close(raw_ch, reason)
+        # The channel's own reason wins over a later connection close.
+        conn._closed_reason = exceptions.ConnectionClosedByClient(200, 'bye')
+
+        received = []
+        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
+
         self.assertEqual(received, [(ch, reason)])
-        raw_ch.add_on_close_callback.assert_not_called()
+
+    def test_a_closed_connection_runs_the_callback_at_once_with_its_reason(
+            self):
+        ch, _raw_ch, conn = self._make_channel()
+        conn._closed_reason = AMQPConnectionError('connection dropped')
+
+        received = []
+        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
+
+        self.assertEqual(received, [(ch, conn._closed_reason)])
 
     def test_exception_in_callback_is_logged_not_propagated(self):
 
         def boom(_ch, _reason):
             raise RuntimeError('close listener boom')
 
-        # During close notification
-        ch, raw_ch, wrapper = self._make_channel()
-        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+        ch, raw_ch, _conn = self._make_channel()
+        after = MagicMock()
+        ch.add_on_close_callback(boom)
+        ch.add_on_close_callback(after)
+        reason = exceptions.ChannelClosedByBroker(406, 'bad tag')
         with self.assertLogs('pika.adapters.thread_safe_connection',
                              level='ERROR') as cm:
+            ch._on_broker_close(raw_ch, reason)
             ch.add_on_close_callback(boom)
-            wrapped = raw_ch.add_on_close_callback.call_args[0][0]
-            wrapped(raw_ch, exceptions.ChannelClosedByBroker(406, 'bad tag'))
+        self.assertEqual(len(cm.output), 2)
         self.assertTrue(
-            any('close listener' in msg for msg in cm.output),
-            msg=f'Expected "close listener" in logs, got: {cm.output}')
+            all('channel close callback' in msg for msg in cm.output))
+        after.assert_called_once_with(ch, reason)
 
-        # Immediate invocation when already closed
-        ch2, raw_ch2, _wrapper2 = self._make_channel()
-        raw_ch2.is_closed = True
-        raw_ch2._closing_reason = exceptions.ChannelClosedByClient(200, 'bye')
+    def test_a_close_before_the_broker_close_hook_is_installed_runs_it(self):
+        conn, mock_conn, mock_ioloop = self._make_exited_connection()
+        reason = exceptions.ChannelClosedByBroker(404, 'NOT_FOUND')
+        mock_raw_ch = MagicMock(is_closed=False)
+        mock_conn.channel.side_effect = (
+            lambda on_open_callback: on_open_callback(mock_raw_ch))
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+
+        def close_then_install_hook(cb):
+            mock_raw_ch.is_closed = True
+            mock_raw_ch._closing_reason = reason
+            cb()
+
+        with patch.object(conn,
+                          '_schedule_unchecked',
+                          side_effect=close_then_install_hook):
+            ch = conn.channel()
+
+        mock_raw_ch.add_on_close_callback.assert_not_called()
+        self.assertNotIn(ch, conn._channels)
+        received = []
+        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
+        self.assertEqual(received, [(ch, reason)])
+
+    def _assert_ioloop_exit_runs_callbacks(self, start):
+        release = threading.Event()
+
+        def gated_start():
+            release.wait(timeout=5)
+            start(conn)
+
+        conn, _mock_conn = self._make_connection_with_crashed_ioloop(
+            None, start=gated_start, join=False)
+        # The raw channel never reports a close, as when the IOLoop dies under it.
+        ch = Channel(MagicMock(is_closed=False), conn)
+        received = []
+        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
+        release.set()
+        conn._ioloop_thread.join(timeout=5)
+        self.assertFalse(conn._ioloop_thread.is_alive())
+
+        self.assertEqual(received, [(ch, conn._closed_reason)])
+        self.assertIsNotNone(conn._closed_reason)
+        self.assertEqual(conn._close_listening_channels, [])
+
+    def test_an_ioloop_crash_runs_the_callbacks_of_open_channels(self):
+
+        def crash(_conn):
+            raise RuntimeError('from a callback')
+
         with self.assertLogs('pika.adapters.thread_safe_connection',
-                             level='ERROR') as cm2:
-            ch2.add_on_close_callback(boom)
-        self.assertTrue(
-            any('close listener' in msg for msg in cm2.output),
-            msg=f'Expected "close listener" in logs, got: {cm2.output}')
+                             level='ERROR'):
+            self._assert_ioloop_exit_runs_callbacks(crash)
 
-    def test_raw_registration_failure_is_logged(self):
-        ch, raw_ch, wrapper = self._make_channel()
-        raw_ch.add_on_close_callback.side_effect = RuntimeError('register boom')
-        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
-
-        with patch(
-                'pika.adapters.thread_safe_connection.LOGGER') as mock_logger:
-            ch.add_on_close_callback(MagicMock())
-        mock_logger.warning.assert_called_once()
-        self.assertIn('add_on_close_callback failed',
-                      mock_logger.warning.call_args[0][0])
+    def test_a_forced_close_runs_the_callbacks_of_unclosed_channels(self):
+        self._assert_ioloop_exit_runs_callbacks(
+            lambda conn: conn._record_forced_close())
 
     def test_real_async_channel_before_and_after_broker_close(self):
         """Exercise add_on_close_callback against a real pika.channel.Channel lifecycle."""
         from pika.callback import CallbackManager
 
-        conn, _mock_conn, mock_ioloop = self._make_exited_connection()
-        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
-
+        conn, _mock_conn, _mock_ioloop = self._make_exited_connection()
         async_conn = MagicMock()
         async_conn.callbacks = CallbackManager()
         raw_ch = _AsyncChannel(async_conn, 1, lambda _ch: None)
@@ -5865,73 +5828,18 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
         ch = Channel(raw_ch, conn)
         raw_ch.add_on_close_callback(ch._on_broker_close)
 
-        before_events = []
-        second_events = []
-        ch.add_on_close_callback(lambda c, r: before_events.append((c, r)))
-        ch.add_on_close_callback(lambda c, r: second_events.append((c, r)))
-
+        before = []
+        ch.add_on_close_callback(lambda c, r: before.append((c, r)))
         raw_ch._on_close_from_broker(
             frame.Method(1, spec.Channel.Close(406, 'unknown tag', 60, 80)))
 
-        self.assertEqual(len(before_events), 1)
-        self.assertEqual(len(second_events), 1)
-        self.assertIs(before_events[0][0], ch)
-        self.assertIs(second_events[0][0], ch)
-        self.assertIsInstance(before_events[0][1],
-                              exceptions.ChannelClosedByBroker)
-        self.assertEqual(before_events[0][1].reply_code, 406)
-
-        # Registering after close fires immediately with the exact same stored reason.
-        after_events = []
-        ch.add_on_close_callback(lambda c, r: after_events.append((c, r)))
-        self.assertEqual(len(after_events), 1)
-        self.assertIs(after_events[0][0], ch)
-        self.assertIs(after_events[0][1], before_events[0][1])
-
-        # Client-initiated Channel.close() notifies callbacks too and stores ChannelClosedByClient.
-        raw_client_ch = _AsyncChannel(async_conn, 2, lambda _ch: None)
-        raw_client_ch._set_state(_AsyncChannel.OPEN)
-        client_ch = Channel(raw_client_ch, conn)
-        raw_client_ch.add_on_close_callback(client_ch._on_broker_close)
-
-        client_before = []
-        client_ch.add_on_close_callback(lambda c, r: client_before.append(
-            (c, r)))
-        raw_client_ch.close(200, 'Normal shutdown')
-        raw_client_ch._on_closeok(frame.Method(2, spec.Channel.CloseOk()))
-
-        self.assertEqual(len(client_before), 1)
-        self.assertIs(client_before[0][0], client_ch)
-        self.assertIsInstance(client_before[0][1],
-                              exceptions.ChannelClosedByClient)
-        client_after = []
-        client_ch.add_on_close_callback(lambda c, r: client_after.append(
-            (c, r)))
-        self.assertEqual(client_after, [(client_ch, client_before[0][1])])
-
-    def test_already_closed_without_channel_reason_falls_back(self):
-        ch, raw_ch, wrapper = self._make_channel()
-        conn_reason = exceptions.ConnectionClosedByBroker(541, 'internal error')
-        raw_ch.is_closed = True
-        raw_ch._closing_reason = None
-        wrapper._closed_reason = conn_reason
-
-        received = []
-        ch.add_on_close_callback(lambda c, r: received.append((c, r)))
-        self.assertEqual(received, [(ch, conn_reason)])
-
-        # Without either a channel or connection close reason, synthesize ChannelWrongStateError.
-        ch2, raw_ch2, wrapper2 = self._make_channel()
-        raw_ch2.is_closed = True
-        raw_ch2._closing_reason = None
-        wrapper2._closed_reason = None
-
-        received2 = []
-        ch2.add_on_close_callback(lambda c, r: received2.append((c, r)))
-        self.assertEqual(len(received2), 1)
-        self.assertIs(received2[0][0], ch2)
-        self.assertIsInstance(received2[0][1],
-                              exceptions.ChannelWrongStateError)
+        self.assertEqual(len(before), 1)
+        self.assertIs(before[0][0], ch)
+        self.assertIsInstance(before[0][1], exceptions.ChannelClosedByBroker)
+        self.assertEqual(before[0][1].reply_code, 406)
+        after = []
+        ch.add_on_close_callback(lambda c, r: after.append((c, r)))
+        self.assertEqual(after, before)
 
 
 if __name__ == '__main__':
