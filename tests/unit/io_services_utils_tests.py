@@ -92,13 +92,17 @@ class SSLTransportReadableTests(unittest.TestCase):
                 self.assertIsNone(transport._ssl_writable_action)
 
     def test_want_error_from_recv_keeps_the_connection_open(self):
-        for want, error_type in (
-            (ssl.SSL_ERROR_WANT_READ, ssl.SSLWantReadError),
-            (ssl.SSL_ERROR_WANT_WRITE, ssl.SSLWantWriteError),
+        for want, error in (
+            (ssl.SSL_ERROR_WANT_READ,
+             ssl.SSLWantReadError(ssl.SSL_ERROR_WANT_READ, 'retry')),
+            (ssl.SSL_ERROR_WANT_WRITE,
+             ssl.SSLWantWriteError(ssl.SSL_ERROR_WANT_WRITE, 'retry')),
+                # A plain would-block from the socket reads as want-read.
+            (ssl.SSL_ERROR_WANT_READ, BlockingIOError(errno.EAGAIN, 'retry')),
         ):
-            with self.subTest(want=want):
+            with self.subTest(error=type(error).__name__):
                 transport = self.make_transport()
-                self.sock.recv.side_effect = error_type(want, 'retry')
+                self.sock.recv.side_effect = error
                 transport._on_socket_readable()
                 self.protocol.data_received.assert_not_called()
                 self.protocol.connection_lost.assert_not_called()
