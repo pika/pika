@@ -4668,21 +4668,21 @@ All channel operations submitted from external threads are routed
 through <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_callback_threadsafe&lt;/span&gt;" href="#pika.adapters.thread_safe_connection.Connection.add_callback_threadsafe"><code>add_callback_threadsafe</code></a> so that <code>_tx_buffers</code> has
 a single owner, the IOLoop thread.</p>
 <p>Usage::</p>
-<div class="highlight"><pre><span></span><code>conn = Connection(pika.ConnectionParameters('localhost'))
-ch = conn.channel()
-
-# safe to call from any number of threads simultaneously
-threading.Thread(target=ch.basic_publish,
-                 kwargs=dict(exchange='', routing_key='q',
-                             body='hello')).start()
-
-conn.close()
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">conn = Connection(pika.ConnectionParameters('localhost'))
+</span><span id="__span-0-2">ch = conn.channel()
+</span><span id="__span-0-3">
+</span><span id="__span-0-4"># safe to call from any number of threads simultaneously
+</span><span id="__span-0-5">threading.Thread(target=ch.basic_publish,
+</span><span id="__span-0-6">                 kwargs=dict(exchange='', routing_key='q',
+</span><span id="__span-0-7">                             body='hello')).start()
+</span><span id="__span-0-8">
+</span><span id="__span-0-9">conn.close()
+</span></code></pre></div>
 <p>Can also be used as a context manager::</p>
-<div class="highlight"><pre><span></span><code>with Connection(pika.ConnectionParameters('localhost')) as conn:
-    ch = conn.channel()
-    ch.basic_publish(exchange='', routing_key='q', body='hello')
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-1-1">with Connection(pika.ConnectionParameters('localhost')) as conn:
+</span><span id="__span-1-2">    ch = conn.channel()
+</span><span id="__span-1-3">    ch.basic_publish(exchange='', routing_key='q', body='hello')
+</span></code></pre></div>
 
 
 <table>
@@ -14096,16 +14096,16 @@ rate blocks the IOLoop once the queue fills; see
 <p>It receives one Basic.Ack or Basic.Nack frame.  There is no
 separate nack callback, so <code>isinstance</code> is how the two are
 told apart::</p>
-<div class="highlight"><pre><span></span><code>def on_confirm(method_frame):
-    tag = method_frame.method.delivery_tag
-    multiple = method_frame.method.multiple
-    if isinstance(method_frame.method, pika.spec.Basic.Ack):
-        ...   # `tag`, and every earlier tag if `multiple`
-    else:
-        ...   # Basic.Nack: the broker rejected it
-
-channel.confirm_delivery(on_confirm)
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">def on_confirm(method_frame):
+</span><span id="__span-0-2">    tag = method_frame.method.delivery_tag
+</span><span id="__span-0-3">    multiple = method_frame.method.multiple
+</span><span id="__span-0-4">    if isinstance(method_frame.method, pika.spec.Basic.Ack):
+</span><span id="__span-0-5">        ...   # `tag`, and every earlier tag if `multiple`
+</span><span id="__span-0-6">    else:
+</span><span id="__span-0-7">        ...   # Basic.Nack: the broker rejected it
+</span><span id="__span-0-8">
+</span><span id="__span-0-9">channel.confirm_delivery(on_confirm)
+</span></code></pre></div>
 <p>Take the tag to match against from <em>basic_publish</em>'s
 <code>on_publish</code>.  Reading <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;next_publish_seq_no&lt;/span&gt;
 

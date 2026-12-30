@@ -6281,14 +6281,14 @@ the <code>BlockingChannel</code> class implements a generator that allows
 you to <a href="../../../examples/blocking_consumer_generator/">consume messages</a>
 without using callbacks.</p>
 <p>Example of creating a BlockingChannel::</p>
-<div class="highlight"><pre><span></span><code>import pika
-
-# Create our connection object
-connection = pika.BlockingConnection()
-
-# The returned object will be a synchronous channel
-channel = connection.channel()
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">import pika
+</span><span id="__span-0-2">
+</span><span id="__span-0-3"># Create our connection object
+</span><span id="__span-0-4">connection = pika.BlockingConnection()
+</span><span id="__span-0-5">
+</span><span id="__span-0-6"># The returned object will be a synchronous channel
+</span><span id="__span-0-7">channel = connection.channel()
+</span></code></pre></div>
 
 
 
@@ -9185,8 +9185,8 @@ lettered.</p>
 
         <p>Publish to the channel with the given exchange, routing key, and body.</p>
 <p>For more information on basic_publish and what the parameters do, see:</p>
-<div class="highlight"><pre><span></span><code>https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.publish
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.publish
+</span></code></pre></div>
 <p>NOTE: mandatory may be enabled even without delivery
   confirmation, but in the absence of delivery confirmation the
   synchronous implementation has no way to know how long to wait for
@@ -13589,9 +13589,9 @@ specially-designated methods: see
 <p>For example, a thread may request a call to the
 <code>BlockingChannel.basic_ack</code> method of a <code>BlockingConnection</code> that is
 running in a different thread via::</p>
-<div class="highlight"><pre><span></span><code>connection.add_callback_threadsafe(
-    functools.partial(channel.basic_ack, delivery_tag=...))
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">connection.add_callback_threadsafe(
+</span><span id="__span-0-2">    functools.partial(channel.basic_ack, delivery_tag=...))
+</span></code></pre></div>
 <p>NOTE: if you know that the requester is running on the same thread as
 the connection it is more efficient to use the
 <code>BlockingConnection.call_later()</code> method with a delay of 0.</p>
@@ -17479,9 +17479,9 @@ specially-designated methods: see
 <p>For example, a thread may request a call to the
 <code>BlockingChannel.basic_ack</code> method of a <code>BlockingConnection</code> that is
 running in a different thread via::</p>
-<div class="highlight"><pre><span></span><code>connection.add_callback_threadsafe(
-    functools.partial(channel.basic_ack, delivery_tag=...))
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">connection.add_callback_threadsafe(
+</span><span id="__span-0-2">    functools.partial(channel.basic_ack, delivery_tag=...))
+</span></code></pre></div>
 <p>NOTE: if you know that the requester is running on the same thread as
 the connection it is more efficient to use the
 <code>BlockingConnection.call_later()</code> method with a delay of 0.</p>
@@ -18576,14 +18576,14 @@ the <code>BlockingChannel</code> class implements a generator that allows
 you to <a href="../../../examples/blocking_consumer_generator/">consume messages</a>
 without using callbacks.</p>
 <p>Example of creating a BlockingChannel::</p>
-<div class="highlight"><pre><span></span><code>import pika
-
-# Create our connection object
-connection = pika.BlockingConnection()
-
-# The returned object will be a synchronous channel
-channel = connection.channel()
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">import pika
+</span><span id="__span-0-2">
+</span><span id="__span-0-3"># Create our connection object
+</span><span id="__span-0-4">connection = pika.BlockingConnection()
+</span><span id="__span-0-5">
+</span><span id="__span-0-6"># The returned object will be a synchronous channel
+</span><span id="__span-0-7">channel = connection.channel()
+</span></code></pre></div>
 
 
 
@@ -23352,8 +23352,8 @@ lettered.</p>
 
         <p>Publish to the channel with the given exchange, routing key, and body.</p>
 <p>For more information on basic_publish and what the parameters do, see:</p>
-<div class="highlight"><pre><span></span><code>https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.publish
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1">https://www.rabbitmq.com/amqp-0-9-1-reference.html#basic.publish
+</span></code></pre></div>
 <p>NOTE: mandatory may be enabled even without delivery
   confirmation, but in the absence of delivery confirmation the
   synchronous implementation has no way to know how long to wait for

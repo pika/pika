@@ -4461,53 +4461,53 @@ from the broker, from 1 to 512 MiB; see
 
 
         <p>Connect to RabbitMQ via an AMQP URL in the format::</p>
-<div class="highlight"><pre><span></span><code> amqp://username:password@host:port/&lt;virtual_host&gt;[?query-string]
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-0-1"> amqp://username:password@host:port/&lt;virtual_host&gt;[?query-string]
+</span></code></pre></div>
 <p>The password may be omitted, as <code>amqp://username@host</code>, and the default is
 used for it.</p>
 <p>Ensure that the virtual host is URI encoded when specified. For example if
 you are using the default "/" virtual host, the value should be <code>%2f</code>.</p>
 <p>See <code>Parameters</code> for default values.</p>
 <p>Valid query string values are:</p>
-<div class="highlight"><pre><span></span><code>- channel_max:
-    Override the default maximum channel count value
-- client_properties:
-    dict of client properties used to override the fields in the default
-    client properties reported to RabbitMQ via `Connection.StartOk`
-    method
-- connection_attempts:
-    Specify how many times pika should try and reconnect before it gives up
-- frame_max:
-    Override the default maximum frame size for communication
-- heartbeat:
-    Desired connection heartbeat timeout for negotiation. If not present
-    the broker's value is accepted. 0 turns heartbeat off.
-- locale:
-    Override the default `en_US` locale value
-- max_inbound_message_body_size:
-    The largest message body, in bytes, to accept from the broker
-- ssl_options:
-    None for plaintext; for SSL: dict of public ssl context-related
-    arguments that may be passed to `ssl.SSLSocket` as kwargs,
-    except `sock`, `server_side`,`do_handshake_on_connect`, `family`,
-    `type`, `proto`, `fileno`.
-- retry_delay:
-    The number of seconds to sleep before attempting to connect on
-    connection failure.
-- socket_timeout:
-    Socket connect timeout value in seconds (float or int)
-- stack_timeout:
-    Positive full protocol stack (TCP/[SSL]/AMQP) bring-up timeout in
-    seconds. It's recommended to set this value higher than
-    `socket_timeout`.
-- blocked_connection_timeout:
-    Set the timeout, in seconds, that the connection may remain blocked
-    (triggered by Connection.Blocked from broker); if the timeout
-    expires before connection becomes unblocked, the connection will be
-    torn down, triggering the connection's on_close_callback
-- tcp_options:
-    Set the tcp options for the underlying socket.
-</code></pre></div>
+<div class="highlight"><pre><span></span><code><span id="__span-1-1">- channel_max:
+</span><span id="__span-1-2">    Override the default maximum channel count value
+</span><span id="__span-1-3">- client_properties:
+</span><span id="__span-1-4">    dict of client properties used to override the fields in the default
+</span><span id="__span-1-5">    client properties reported to RabbitMQ via `Connection.StartOk`
+</span><span id="__span-1-6">    method
+</span><span id="__span-1-7">- connection_attempts:
+</span><span id="__span-1-8">    Specify how many times pika should try and reconnect before it gives up
+</span><span id="__span-1-9">- frame_max:
+</span><span id="__span-1-10">    Override the default maximum frame size for communication
+</span><span id="__span-1-11">- heartbeat:
+</span><span id="__span-1-12">    Desired connection heartbeat timeout for negotiation. If not present
+</span><span id="__span-1-13">    the broker's value is accepted. 0 turns heartbeat off.
+</span><span id="__span-1-14">- locale:
+</span><span id="__span-1-15">    Override the default `en_US` locale value
+</span><span id="__span-1-16">- max_inbound_message_body_size:
+</span><span id="__span-1-17">    The largest message body, in bytes, to accept from the broker
+</span><span id="__span-1-18">- ssl_options:
+</span><span id="__span-1-19">    None for plaintext; for SSL: dict of public ssl context-related
+</span><span id="__span-1-20">    arguments that may be passed to `ssl.SSLSocket` as kwargs,
+</span><span id="__span-1-21">    except `sock`, `server_side`,`do_handshake_on_connect`, `family`,
+</span><span id="__span-1-22">    `type`, `proto`, `fileno`.
+</span><span id="__span-1-23">- retry_delay:
+</span><span id="__span-1-24">    The number of seconds to sleep before attempting to connect on
+</span><span id="__span-1-25">    connection failure.
+</span><span id="__span-1-26">- socket_timeout:
+</span><span id="__span-1-27">    Socket connect timeout value in seconds (float or int)
+</span><span id="__span-1-28">- stack_timeout:
+</span><span id="__span-1-29">    Positive full protocol stack (TCP/[SSL]/AMQP) bring-up timeout in
+</span><span id="__span-1-30">    seconds. It's recommended to set this value higher than
+</span><span id="__span-1-31">    `socket_timeout`.
+</span><span id="__span-1-32">- blocked_connection_timeout:
+</span><span id="__span-1-33">    Set the timeout, in seconds, that the connection may remain blocked
+</span><span id="__span-1-34">    (triggered by Connection.Blocked from broker); if the timeout
+</span><span id="__span-1-35">    expires before connection becomes unblocked, the connection will be
+</span><span id="__span-1-36">    torn down, triggering the connection's on_close_callback
+</span><span id="__span-1-37">- tcp_options:
+</span><span id="__span-1-38">    Set the tcp options for the underlying socket.
+</span></code></pre></div>
 
 
 <table>
