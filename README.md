@@ -53,7 +53,7 @@ connection.close()
 And consuming, where each delivery is dispatched on a per-channel worker thread, so slow processing does not stall heartbeats and `basic_ack` needs no `add_callback_threadsafe`:
 
 ```python
-import threading
+import time
 
 import pika
 
@@ -68,8 +68,9 @@ def on_message(ch, method_frame, properties, body):
 channel.basic_consume('test', on_message)
 
 try:
-    # The IOLoop already runs in the background; block until interrupted.
-    threading.Event().wait()
+    # The IOLoop runs in the background; wait until the connection closes.
+    while connection.is_open:
+        time.sleep(1)
 except KeyboardInterrupt:
     connection.close()
 

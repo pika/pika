@@ -84,8 +84,9 @@ def main():
     LOGGER.info('Consuming from %s.  Ctrl-C to stop.', QUEUE_NAME)
     try:
         # The IOLoop thread is already running in the background.
-        # Block here until the user interrupts.
-        threading.Event().wait()
+        # Wait here until the user interrupts or the connection closes.
+        while conn.is_open:
+            time.sleep(1)
     except KeyboardInterrupt:
         LOGGER.info('Interrupted, closing connection')
         # close() blocks until the IOLoop thread has shut down the
