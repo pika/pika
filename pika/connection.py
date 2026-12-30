@@ -879,6 +879,9 @@ class URLParameters(Parameters):
                     f'Expected exactly one value for URL parameter '
                     f'{name}, but got {len(value)} values: {value}')
 
+            if not single_value:
+                raise ValueError(f'URL parameter {name!r} has a blank value')
+
             set_value(single_value)
 
     def _set_url_blocked_connection_timeout(self, value: float) -> None:
