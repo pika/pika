@@ -5740,6 +5740,19 @@ class CloseFromASignalHandlerTests(_ConnectionHarness, unittest.TestCase):
             self.assertTrue(done.wait(timeout=5))
         walk.assert_not_called()
 
+    @unittest.skipUnless(threading.current_thread() is threading.main_thread(),
+                         'an interrupting close runs on the main thread')
+    def test_an_interrupting_close_of_a_closed_connection_does_nothing(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._closed_reason = ConnectionClosedByClient(200, 'shutdown')
+        mock_ioloop.add_callback_threadsafe.reset_mock()
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika',
+                   return_value=True), patch.object(
+                       conn, '_is_pool_worker_thread') as is_worker:
+            conn.close()
+        is_worker.assert_not_called()
+        mock_ioloop.add_callback_threadsafe.assert_not_called()
+
     @unittest.skipUnless(
         hasattr(signal, 'SIGALRM') and
         threading.current_thread() is threading.main_thread(),
