@@ -963,6 +963,33 @@ class TestPassiveQueueDeclareOfUnknownQueueRaisesChannelClosed(
         self.assertEqual(ex_cm.exception.args[0], 404)
 
 
+class TestConsumeAfterHandledChannelClosedByBroker(BlockingTestCaseBase):
+
+    def test(self):
+        """BlockingChannel: start_consuming doesn't raise another channel's handled close."""
+        connection = self._connect()
+
+        q_name = ('TestConsumeAfterHandledChannelClosedByBroker_q_' +
+                  uuid.uuid1().hex)
+
+        with self.assertRaises(pika.exceptions.ChannelClosedByBroker):
+            connection.channel().queue_declare(q_name, passive=True)
+
+        ch = connection.channel()
+        ch.queue_declare(q_name, exclusive=True)
+        ch.basic_publish('', q_name, body=b'message')
+        bodies = []
+
+        def on_message(channel, _method, _properties, body):
+            bodies.append(body)
+            channel.stop_consuming()
+
+        ch.basic_consume(q_name, on_message, auto_ack=True)
+        ch.start_consuming()
+
+        self.assertEqual(bodies, [b'message'])
+
+
 class TestQueueBindAndUnbindAndPurge(BlockingTestCaseBase):
 
     def test(self):
