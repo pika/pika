@@ -882,7 +882,7 @@ class TwistedChannel:
         )
 
     def exchange_delete(self,
-                        exchange: str | None = None,
+                        exchange: str | bytes,
                         if_unused: bool = False) -> defer.Deferred[Any]:
         """
         Delete the exchange.
@@ -899,8 +899,8 @@ class TwistedChannel:
 
     def exchange_unbind(
             self,
-            destination: str,
-            source: str,
+            destination: str | bytes,
+            source: str | bytes,
             routing_key: str = '',
             arguments: dict[str, Any] | None = None) -> defer.Deferred[Any]:
         """
@@ -1045,7 +1045,7 @@ class TwistedChannel:
     def queue_unbind(
             self,
             queue: str,
-            exchange: str | None,
+            exchange: str | bytes,
             routing_key: str | None = None,
             arguments: dict[str, Any] | None = None) -> defer.Deferred[Any]:
         """

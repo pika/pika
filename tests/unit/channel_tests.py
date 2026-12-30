@@ -1643,7 +1643,7 @@ class ChannelTests(unittest.TestCase):
              lambda: self.obj.queue_unbind('q')),
         ):
             with self.subTest(label), self.assertRaisesRegex(
-                    TypeError, f'^{argument} must be a str or bytes'):
+                    TypeError, f"required positional argument: '{argument}'"):
                 call()
 
     def test_unbind_and_delete_reject_none_while_an_rpc_is_pending(self):
