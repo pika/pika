@@ -448,6 +448,8 @@ class Parameters:
     def port(self, value: int) -> None:
         """
         :param value: port number of broker's listening socket
+        :raises TypeError: if *value* is not an int.
+        :raises ValueError: if *value* is outside 0 to 65535.
 
         """
         # bool subclasses int; port=True would silently become 1
