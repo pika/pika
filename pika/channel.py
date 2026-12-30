@@ -751,6 +751,31 @@ class Channel:
         self._rpc(spec.Channel.Close(reply_code, reply_text, 0, 0),
                   self._on_closeok, [spec.Channel.CloseOk])
 
+    def _close_now(self, reply_code: int, reply_text: str) -> None:
+        """
+        Send Channel.Close at once, ahead of an RPC still awaiting its reply.
+
+        Unlike `close`, consumers are not cancelled first, and the RPCs queued behind the
+        outstanding one are dropped unsent, so their callbacks never run; the channel's close
+        callbacks report the close.
+
+        :param reply_code: The reason code to send to broker
+        :param reply_text: The reason text to send to broker
+        :raises ChannelWrongStateError: if channel is closed or closing
+        """
+        if self.is_closed or self.is_closing:
+            self._raise_if_not_open()
+
+        LOGGER.info('Closing channel (%s) at once: %r on %s', reply_code,
+                    reply_text, self)
+        self._closing_reason = exceptions.ChannelClosedByClient(
+            reply_code, reply_text)
+        self._blocked.clear()
+        self._set_state(self.CLOSING)
+        self.callbacks.add(self.channel_number, spec.Channel.CloseOk,
+                           self._on_closeok)
+        self._send_method(spec.Channel.Close(reply_code, reply_text, 0, 0))
+
     def confirm_delivery(
             self,
             ack_nack_callback: _OnAckNackCallback,
