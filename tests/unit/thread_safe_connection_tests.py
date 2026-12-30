@@ -5680,13 +5680,17 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
 class InterruptsPikaTests(unittest.TestCase):
 
     def test_a_frame_of_the_adapter_below_the_caller_counts(self):
-        # The same code, run as if it were defined in the adapter's module.
-        run = types.FunctionType(
-            (lambda check: check(sys._getframe())).__code__, {
-                '__name__': 'pika.adapters.thread_safe_connection',
-                'sys': sys
-            })
-        self.assertTrue(run(_interrupts_pika))
+        # The IOLoop thread runs select_connection code under the adapter, so both count.
+        for module in ('pika.adapters.thread_safe_connection',
+                       'pika.adapters.select_connection'):
+            with self.subTest(module=module):
+                # The same code, run as if it were defined in that module.
+                run = types.FunctionType(
+                    (lambda check: check(sys._getframe())).__code__, {
+                        '__name__': module,
+                        'sys': sys
+                    })
+                self.assertTrue(run(_interrupts_pika))
 
     def test_application_frames_do_not_count(self):
         self.assertFalse(_interrupts_pika(sys._getframe()))
