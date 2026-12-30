@@ -432,6 +432,46 @@ class TestCreateConnectionConnectionWorkflowSocketConnectionFailure(
         ], on_done, self.connection.ioloop)
 
 
+class TestCreateConnectionSkipsAddressOfUnsupportedFamily(
+        AsyncTestCase, AsyncAdapters):
+    DESCRIPTION = "Connect via the next address when the first one's family is unsupported."
+
+    @async_test_base.stop_on_error_in_async_test_case_method
+    def begin(self, channel):
+        assert self.connection is not None
+        connection_class: type[pika.adapters.BaseConnection] = (
+            self.connection.__class__)
+
+        @async_test_base.make_stop_on_error_with_self(self)
+        def on_done(conn):
+            self.assertIsInstance(conn, connection_class)
+            conn.add_on_close_callback(on_my_connection_closed)
+            conn.close()
+
+        @async_test_base.make_stop_on_error_with_self(self)
+        def on_my_connection_closed(_conn, error):
+            self.assertIsInstance(error,
+                                  pika.exceptions.ConnectionClosedByClient)
+            self.stop()
+
+        # Guards the override below: fail loudly if the private method is gone.
+        assert hasattr(connection_workflow.AMQPConnectionWorkflow,
+                       '_on_getaddrinfo_async_done')
+
+        class MyWorkflow(connection_workflow.AMQPConnectionWorkflow):
+
+            def _on_getaddrinfo_async_done(self, addrinfos_or_exc):
+                # No platform defines address family 255.
+                bad_record = (255, *addrinfos_or_exc[0][1:])
+                super()._on_getaddrinfo_async_done(
+                    [bad_record, *addrinfos_or_exc])
+
+        connection_class.create_connection([self.parameters],
+                                           on_done,
+                                           self.connection.ioloop,
+                                           workflow=MyWorkflow())
+
+
 class TestCreateConnectionAMQPHandshakeTimesOutDefaultWorkflow(
         AsyncTestCase, AsyncAdapters):
     DESCRIPTION = "AMQP handshake timeout handling in adapter's create_connection()."
