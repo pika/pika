@@ -1026,6 +1026,7 @@ class BoundedWorkPoolTests(unittest.TestCase):
         """Work-queue parameters passed to Channel must reach its pool."""
         raw_ch = MagicMock()
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         ch = Channel(raw_ch,
                      wrapper,
                      work_queue_maxsize=7,
@@ -1088,6 +1089,7 @@ class ChannelTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -1241,6 +1243,21 @@ class ChannelTests(unittest.TestCase):
         scheduled_cb()
         raw_ch._publish_marshaled.assert_called_once()
         on_publish.assert_not_called()
+
+    def test_a_publish_queued_behind_a_crash_is_not_sent_or_reported_published(
+            self):
+        ch, raw_ch, wrapper = self._make_channel()
+        ch._next_publish_seq_no = 0
+        tags = []
+        ch.basic_publish(exchange='ex',
+                         routing_key='rk',
+                         body=b'a',
+                         on_publish=tags.append)
+        wrapper._ioloop_crashed = True
+        wrapper._schedule_unchecked.call_args[0][0]()
+        raw_ch._publish_marshaled.assert_not_called()
+        self.assertEqual(tags, [])
+        self.assertEqual(ch._next_publish_seq_no, 0)
 
     def test_on_publish_called_with_delivery_tag_when_confirms_enabled(self):
         """After confirms are armed, on_publish receives monotonically increasing delivery tags
@@ -2008,6 +2025,7 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2593,6 +2611,7 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2767,6 +2786,7 @@ class BlockingRPCPassthroughTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2872,6 +2892,7 @@ class BlockingRPCErrorPathTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2978,6 +2999,7 @@ class BasicGetTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3071,6 +3093,7 @@ class PerRPCCallbackReleaseTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3172,6 +3195,7 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         raw_ch.is_closed = False
         raw_ch.is_closing = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3487,6 +3511,7 @@ class CallbackRegistrationFailureTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -5022,6 +5047,25 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         with self.assertLogs('pika.adapters.thread_safe_connection',
                              'WARNING') as logs:
             conn.close(timeout=0.01)
+        self.assertTrue(
+            any('without sending 1 accepted publishes and 7 buffered bytes' in
+                line for line in logs.output), logs.output)
+
+    def test_a_crash_reports_the_publishes_it_drops_before_the_abort(self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn.is_closed = False
+        mock_conn._transport.get_write_buffer_size.return_value = 7
+        _admit(conn._publish_gate, wait=False)
+
+        def abort(_reason):
+            # As the real abort does, which loses the buffered bytes.
+            mock_conn._transport = None
+
+        mock_conn._terminate_stream.side_effect = abort
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'WARNING') as logs:
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        [RuntimeError('crash'), None])
         self.assertTrue(
             any('without sending 1 accepted publishes and 7 buffered bytes' in
                 line for line in logs.output), logs.output)

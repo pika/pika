@@ -1230,6 +1230,9 @@ class Channel:
             raise ConnectionWrongStateError('connection is closing or closed')
 
         def _publish() -> None:
+            if wrapper._ioloop_crashed:
+                # The stream is aborting; reported unsent by the crash path, not as published.
+                return
             try:
                 self._channel._publish_marshaled(frames)
             except Exception:
@@ -2384,6 +2387,9 @@ class Connection:
                     self._connect_error = reason
                     self._connected_event.set()
                 self._ioloop_crashed = True
+                # Counted before the abort discards the transport and its buffered bytes.
+                with contextlib.suppress(Exception):
+                    self._warn_unsent_publishes(final=True)
                 late = self._close_after_crash(reason)
                 if not isinstance(exc, Exception) or late is not None:
                     if late is not None and not isinstance(exc, Exception):
