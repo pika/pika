@@ -87,6 +87,19 @@ class CloseReasonTests(unittest.TestCase):
                                       reply_text='Normal shutdown',
                                       timeout=10)
 
+    def test_thread_safe_abort_replaces_only_the_part_it_cannot_send(self):
+        for code, text, sent in ((70000, 'disk full', (0, 'disk full')),
+                                 (320, TOO_LONG, (320, 'Normal shutdown'))):
+            with self.subTest(code=code, text=text[:10]):
+                ch, _raw = self._thread_safe_channel(is_open=True,
+                                                     is_closed=False,
+                                                     is_closing=False)
+                with mock.patch.object(ch, 'close') as close:
+                    ch.abort(reply_code=code, reply_text=text)
+                close.assert_called_once_with(reply_code=sent[0],
+                                              reply_text=sent[1],
+                                              timeout=10)
+
     def test_thread_safe_abort_replaces_an_unencodable_reply_code(self):
         ch, _raw = self._thread_safe_channel(is_open=True,
                                              is_closed=False,

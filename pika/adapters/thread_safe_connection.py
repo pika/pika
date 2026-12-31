@@ -452,6 +452,15 @@ class _PublishGate:
                 self._pending_bytes())
 
 
+def _encodes(reply_code: int, reply_text: str) -> bool:
+    """Whether a ``Channel.Close`` with this reply code and text can be encoded."""
+    try:
+        spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
+    except Exception:
+        return False
+    return True
+
+
 def _on_an_ioloop_thread() -> bool:
     """True on the IOLoop thread of any `Connection`."""
     return getattr(threading.current_thread(), '_pika_ioloop', False)
@@ -2156,16 +2165,13 @@ class Channel:
         :param timeout: Seconds to wait for Channel.CloseOk before treating the channel as closed
             regardless. Defaults to 10 seconds. Pass ``None`` to wait indefinitely.
         """
-        try:
-            spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
-        except Exception:
-            LOGGER.debug('channel abort() replaced a reason it cannot send',
-                         exc_info=True)
-            reply_text = 'Normal shutdown'
-            try:
-                spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
-            except Exception:
+        if not _encodes(reply_code, reply_text):
+            LOGGER.debug('channel abort() replaced a reason it cannot send')
+            # Each part is checked against a known-good other, so only the bad one is replaced.
+            if not _encodes(reply_code, 'Normal shutdown'):
                 reply_code = 0
+            if not _encodes(0, reply_text):
+                reply_text = 'Normal shutdown'
         try:
             self.close(reply_code=reply_code,
                        reply_text=reply_text,
