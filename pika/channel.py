@@ -1842,6 +1842,8 @@ class ContentFrameAssembler:
         elif isinstance(self._body, bytes):
             body = self._body
         else:
+            # Capacity left from a body a peer abandoned mid-way can exceed this one.
+            self._body.truncate(self._seen_so_far)
             body = self._body.getvalue()
         content = (self._method_frame, self._header_frame, body)
         self._reset()

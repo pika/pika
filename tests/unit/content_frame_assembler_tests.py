@@ -196,3 +196,15 @@ class ContentFrameAssemblerTests(unittest.TestCase):
         assert result is not None
         method_frame, header_frame, body_value = result
         self.assertEqual(marshal.loads(body_value), expectation)
+
+    def test_a_body_abandoned_mid_way_does_not_pad_the_next(self):
+        # A peer that breaks the protocol: a new delivery before the first body completes.
+        for value in (frame.Method(1, spec.Basic.Deliver()),
+                      frame.Header(1, 1000, spec.BasicProperties()),
+                      frame.Body(1, b'ab'), frame.Body(1, b'cd'),
+                      frame.Method(1, spec.Basic.Deliver()),
+                      frame.Header(1, 6, spec.BasicProperties())):
+            self.assertIsNone(self.obj.process(value))
+        result = self.obj.process(frame.Body(1, b'ef'))
+        assert result is not None
+        self.assertEqual(result[2], b'abcdef')
