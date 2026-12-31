@@ -205,7 +205,7 @@ class Parameters:
            `channel.MAX_CHANNELS`, inclusive
 
         """
-        if not isinstance(value, numbers.Integral):
+        if not isinstance(value, numbers.Integral) or isinstance(value, bool):
             raise TypeError(f'channel_max must be an int, but got {value!r}')
         if value < 1 or value > pika.channel.MAX_CHANNELS:
             raise ValueError(
@@ -261,7 +261,7 @@ class Parameters:
             See also `retry_delay`.
 
         """
-        if not isinstance(value, numbers.Integral):
+        if not isinstance(value, numbers.Integral) or isinstance(value, bool):
             raise TypeError('connection_attempts must be an int')
         if value < 1:
             raise ValueError(
@@ -315,7 +315,7 @@ class Parameters:
             `spec.FRAME_MIN_SIZE` and `spec.FRAME_MAX_SIZE`, inclusive
 
         """
-        if not isinstance(value, numbers.Integral):
+        if not isinstance(value, numbers.Integral) or isinstance(value, bool):
             raise TypeError(f'frame_max must be an int, but got {value!r}')
         if value < spec.FRAME_MIN_SIZE:
             raise ValueError(
@@ -392,7 +392,9 @@ class Parameters:
             will be used to override the broker's proposal.
         """
         if value is not None:
-            if not isinstance(value, numbers.Integral) and not callable(value):
+            if isinstance(value, bool) or (
+                    not isinstance(value, numbers.Integral)
+                    and not callable(value)):
                 raise TypeError(
                     f'heartbeat must be an int or a callable function, but got {value!r}'
                 )
