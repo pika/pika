@@ -19,6 +19,7 @@ import contextlib
 import enum
 import itertools
 import logging
+import math
 import queue
 import threading
 import time
@@ -1213,9 +1214,9 @@ class Channel:
             callback is logged and suppressed rather than propagated, so it does not tear down the
             connection.
         :param timeout: Seconds to wait for room to send, or ``None`` to wait until there is room
-            or the connection closes.
+            or the connection closes. Zero or less sends only if there is room now.
         :raises TypeError: if *on_publish* is not callable and not ``None``.
-        :raises ValueError: if *timeout* is negative or NaN.
+        :raises ValueError: if *timeout* is NaN.
         :raises TimeoutError: if *timeout* expires before there is room. The message is not sent,
             so it can be published again on the channel, as with the .NET client's cancellation
             token.
@@ -1228,10 +1229,9 @@ class Channel:
         """
         if on_publish is not None:
             validators.require_callback(on_publish, 'on_publish')
-        if timeout is not None and not timeout >= 0:
-            raise ValueError(
-                f'timeout must be None or a non-negative number, got {timeout!r}'
-            )
+        # As every other timeout here: zero or less does not wait, and only NaN is refused (#1907).
+        if isinstance(timeout, float) and math.isnan(timeout):
+            raise ValueError(f'timeout must not be NaN, got {timeout!r}')
         try:
             deadline = None if timeout is None else time.monotonic() + timeout
         except OverflowError:

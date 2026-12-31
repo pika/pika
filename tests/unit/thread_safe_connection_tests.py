@@ -1517,12 +1517,22 @@ class ChannelTests(unittest.TestCase):
         ch.basic_publish('ex', 'rk', b'body', timeout=10**400)
         wrapper._schedule_unchecked.assert_called_once()
 
-    def test_basic_publish_refuses_a_negative_or_nan_timeout(self):
+    def test_basic_publish_refuses_a_nan_timeout(self):
         ch, _raw_ch, wrapper = self._gated_channel()
-        for bad in (-1, float('nan')):
-            with self.subTest(timeout=bad), self.assertRaises(ValueError):
-                ch.basic_publish('ex', 'rk', b'body', timeout=bad)
+        with self.assertRaises(ValueError):
+            ch.basic_publish('ex', 'rk', b'body', timeout=float('nan'))
         wrapper._schedule_unchecked.assert_not_called()
+
+    def test_basic_publish_with_a_negative_timeout_does_not_wait(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=-1)
+        wrapper._schedule_unchecked.assert_called_once()
+        wrapper._publish_gate.set_writing_paused(True)
+        started = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            ch.basic_publish('ex', 'rk', b'body', timeout=-1)
+        self.assertLess(time.monotonic() - started, 1)
+        wrapper._schedule_unchecked.assert_called_once()
 
     def test_basic_publish_does_not_grow_close_reason_traceback(self):
         """
