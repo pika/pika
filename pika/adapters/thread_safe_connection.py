@@ -453,8 +453,9 @@ class _PublishGate:
                 self._pending_bytes())
 
 
-_PIKA_ADAPTER_MODULES = frozenset(
-    ('pika.adapters.thread_safe_connection', 'pika.adapters.select_connection'))
+# Not select_connection: a main-thread SelectConnection callback would count, and every main-thread
+# frame of it serving this adapter has one of this module's below it.
+_PIKA_ADAPTER_MODULES = frozenset(('pika.adapters.thread_safe_connection',))
 
 
 def _interrupts_pika(frame: FrameType | None) -> bool:
@@ -2684,8 +2685,8 @@ class Connection:
         already queued on every pool, and only then schedules the close, so the acknowledgements
         those callbacks issue still reach the broker (#1763).  Cancelling the consumers is an
         observable effect of closing a connection that is still consuming.  That phase is skipped
-        when ``close()`` is called from a pool worker or from the IOLoop thread, as described below,
-        and on those paths the queued callbacks run after the teardown as they did before.
+        when ``close()`` is called from a pool worker, the IOLoop thread or a signal handler, as
+        described below, and on those paths the queued callbacks run after the teardown as they did before.
 
         Then it refuses new publishes, which raise
         [`ConnectionWrongStateError`][pika.exceptions.ConnectionWrongStateError], and waits within
@@ -2714,6 +2715,12 @@ class Connection:
         method returns immediately without joining; the worker exits normally once the callback
         returns.  A finite *timeout* schedules an IOLoop timer to stop an unresponsive connection
         and wake blocked callers.
+
+        A signal handler that interrupted a call into this adapter on the main thread gets the same
+        treatment, because the interrupted call may hold a lock the close needs (#1867): the close
+        is scheduled and this method returns without waiting.  The IOLoop thread is a daemon thread,
+        so a program that exits straight after can lose the close; call ``close()`` again once the
+        handler has returned to wait for it.
 
         Calling ``close()`` on an already-closed connection is a no-op.
 

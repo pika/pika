@@ -5679,10 +5679,10 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
 
 class InterruptsPikaTests(unittest.TestCase):
 
-    def test_a_frame_of_the_adapter_below_the_caller_counts(self):
-        # The IOLoop thread runs select_connection code under the adapter, so both count.
-        for module in ('pika.adapters.thread_safe_connection',
-                       'pika.adapters.select_connection'):
+    def test_only_a_frame_of_this_adapter_below_the_caller_counts(self):
+        # A SelectConnection callback on the main thread is not a signal handler.
+        for module, counts in (('pika.adapters.thread_safe_connection', True),
+                               ('pika.adapters.select_connection', False)):
             with self.subTest(module=module):
                 # The same code, run as if it were defined in that module.
                 run = types.FunctionType(
@@ -5690,7 +5690,7 @@ class InterruptsPikaTests(unittest.TestCase):
                         '__name__': module,
                         'sys': sys
                     })
-                self.assertTrue(run(_interrupts_pika))
+                self.assertIs(run(_interrupts_pika), counts)
 
     def test_application_frames_do_not_count(self):
         self.assertFalse(_interrupts_pika(sys._getframe()))
@@ -5739,6 +5739,19 @@ class CloseFromASignalHandlerTests(_ConnectionHarness, unittest.TestCase):
             pool.submit(close_from_worker)
             self.assertTrue(done.wait(timeout=5))
         walk.assert_not_called()
+
+    @unittest.skipUnless(threading.current_thread() is threading.main_thread(),
+                         'an interrupting close runs on the main thread')
+    def test_a_close_after_the_handler_returned_waits_for_the_close(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = False
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika',
+                   return_value=True):
+            conn.close(timeout=1)
+        conn._ioloop_thread.join.assert_not_called()
+        conn.close(timeout=1)
+        conn._ioloop_thread.join.assert_called()
 
     @unittest.skipUnless(threading.current_thread() is threading.main_thread(),
                          'an interrupting close runs on the main thread')
