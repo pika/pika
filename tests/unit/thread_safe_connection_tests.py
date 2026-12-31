@@ -11,7 +11,7 @@ import weakref
 from unittest.mock import ANY, MagicMock, patch
 
 from pika import ConnectionParameters, exceptions, frame, spec
-from pika.adapters.select_connection import _PollerBase
+from pika.adapters.select_connection import SelectConnection, _PollerBase
 from pika.adapters.thread_safe_connection import (
     _CLOSE_HANDSHAKE_FLOOR,
     DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
@@ -689,16 +689,24 @@ class BoundedWorkPoolTests(unittest.TestCase):
                                 thread_name='test-pool',
                                 owner=STANDALONE)
 
-        # The worker starts on first submit. Then a malformed queue item, since
-        # #1751 made a work item's own exception non-fatal: the unpack above the
-        # guard is what still ends a worker.
-        pool.submit(lambda: None)
-        pool._queue.put(object())
-        for _ in range(100):
-            if pool._thread is not None and not pool._thread.is_alive():
-                break
-            time.sleep(0.05)
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            # The worker starts on first submit. Then a malformed queue item, since
+            # #1751 made a work item's own exception non-fatal: the unpack above the
+            # guard is what still ends a worker.
+            pool.submit(lambda: None)
+            pool._queue.put(object())
+            for _ in range(100):
+                if pool._thread is not None and not pool._thread.is_alive():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(pool._thread)
+            pool._thread.join(timeout=5)
         self.assertFalse(pool._thread.is_alive())
+        if hasattr(threading, 'excepthook'):  # 3.8+
+            self.assertEqual(raised, [TypeError])
         pool._queue.put(('filler', ()))  # no slot will ever free
         self.assertTrue(pool._queue.full())
 
@@ -729,19 +737,27 @@ class BoundedWorkPoolTests(unittest.TestCase):
                                 thread_name='test-pool',
                                 owner=STANDALONE)
 
-        # The worker starts on first submit. Then a malformed queue item, since
-        # #1751 made a work item's own exception non-fatal: the unpack above the
-        # guard is what still ends a worker.
-        pool.submit(lambda: None)
-        pool._queue.put(object())
-        for _ in range(100):
-            if pool._thread is not None and not pool._thread.is_alive():
-                break
-            time.sleep(0.05)
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            # The worker starts on first submit. Then a malformed queue item, since
+            # #1751 made a work item's own exception non-fatal: the unpack above the
+            # guard is what still ends a worker.
+            pool.submit(lambda: None)
+            pool._queue.put(object())
+            for _ in range(100):
+                if pool._thread is not None and not pool._thread.is_alive():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(pool._thread)
+            pool._thread.join(timeout=5)
         self.assertFalse(
             pool._thread.is_alive(),
             'the worker survived, so this test did not exercise '
             'the dead-worker path')
+        if hasattr(threading, 'excepthook'):  # 3.8+
+            self.assertEqual(raised, [TypeError])
 
         # Run it on its own thread and join with a bound: calling it inline
         # would make a regression hang this test rather than fail it, and a
@@ -4116,6 +4132,98 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
                 conn._connection_work_pool.submit(lambda: None)
             self.assertIn('timed out', str(ctx.exception))
 
+    def test_init_keyboard_interrupt_stops_and_joins_ioloop(self):
+        self._assert_interrupted_init(KeyboardInterrupt(), timeout=10)
+
+    def test_init_signal_error_stops_and_joins_even_if_opened(self):
+
+        class SignalError(Exception):
+            pass
+
+        self._assert_interrupted_init(SignalError(), timeout=None, opened=True)
+
+    def _assert_interrupted_init(self, error, timeout, opened=False):
+        stopped = threading.Event()
+        mock_conn = MagicMock(_transport=None)
+        ioloop = mock_conn.ioloop
+        ioloop.start.side_effect = lambda: stopped.wait(timeout=5)
+        ioloop.stop.side_effect = stopped.set
+        ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        conn = None
+
+        def interrupt(timeout):
+            thread = conn._ioloop_thread
+            self.addCleanup(thread.join, timeout=5)
+            self.addCleanup(stopped.set)
+            thread.join = MagicMock(wraps=thread.join)
+            if opened:
+                conn._on_connection_open(mock_conn)
+            raise error
+
+        def fake_init(on_open_callback, **kwargs):
+            nonlocal conn
+            conn = on_open_callback.__self__
+            conn._connected_event.wait = MagicMock(side_effect=interrupt)
+            return mock_conn
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection',
+                   side_effect=fake_init), self.assertRaises(
+                       type(error)) as ctx:
+            Connection(parameters='params', timeout=timeout)
+
+        self.assertIs(ctx.exception, error)
+        conn._connected_event.wait.assert_called_once_with(timeout=timeout)
+        ioloop.add_callback_threadsafe.assert_called_once_with(ioloop.stop)
+        ioloop.stop.assert_called_once_with()
+        conn._ioloop_thread.join.assert_called_once_with(timeout=timeout)
+        self.assertFalse(conn._ioloop_thread.is_alive())
+        with self.assertRaises(RuntimeError):
+            conn._connection_work_pool.submit(lambda: None)
+
+    def test_interrupted_handshake_stops_the_real_ioloop(self):
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        conn = None
+        pair = []
+
+        def clean_up():
+            if conn._ioloop_thread.is_alive():
+                ioloop = conn._connection.ioloop
+                ioloop.add_callback_threadsafe(ioloop.stop)
+                conn._ioloop_thread.join(timeout=5)
+            # Closing the IOLoop leaves the transport socket open (#1936).
+            if conn._connection._transport is not None:
+                conn._connection._transport._close_and_finalize()
+
+        def interrupt(timeout):
+            peer, _ = listener.accept()
+            self.addCleanup(peer.close)
+            self.addCleanup(clean_up)
+            peer.settimeout(5)
+            # Keep the peer open without answering the AMQP protocol header.
+            self.assertEqual(peer.recv(1), b'A')
+            poller = conn._connection.ioloop._poller
+            pair.extend((poller._r_interrupt, poller._w_interrupt))
+            raise KeyboardInterrupt
+
+        def connect(**kwargs):
+            nonlocal conn
+            conn = kwargs['on_open_callback'].__self__
+            conn._connected_event.wait = interrupt
+            return SelectConnection(**kwargs)
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection',
+                   side_effect=connect), self.assertRaises(KeyboardInterrupt):
+            Connection(ConnectionParameters(*listener.getsockname()))
+
+        self.assertFalse(conn._ioloop_thread.is_alive())
+        with self.assertRaises(RuntimeError):
+            conn._connection_work_pool.submit(lambda: None)
+        self.assertEqual([sock.fileno() for sock in pair], [-1, -1])
+
     def test_channel_raises_timeout_error(self):
         """Channel() must raise TimeoutError if Channel.OpenOk never arrives."""
         conn, mock_conn, mock_ioloop = self._make_exited_connection()
@@ -4693,6 +4801,12 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
 
             def _drain_pool(self, _deadline):
                 order.append(('drain', self.name))
+
+            def _signal_pool_shutdown(self):
+                pass
+
+            def _shutdown_pool(self, timeout=None):
+                pass
 
         with conn._channel_waiters_lock:
             conn._channels.extend([Phase('a'), Phase('b')])

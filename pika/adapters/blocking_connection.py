@@ -1450,6 +1450,8 @@ class BlockingChannel:
 
         if self.is_closed and isinstance(self._closing_reason,
                                          exceptions.ChannelClosedByBroker):
+            self._connection._server_channel_closures.remove(
+                self._closing_reason)
             raise self._closing_reason
 
     def _on_puback_message_returned(self, channel: pika.channel.Channel,
@@ -2568,10 +2570,11 @@ class BlockingChannel:
             self._flush_output(declare_ok_result.is_ready)
             return declare_ok_result.value
 
-    def exchange_delete(self,
-                        exchange: str | None = None,
-                        if_unused: bool = False
-                       ) -> pika.frame.Method[pika.spec.Exchange.DeleteOk]:
+    def exchange_delete(
+        self,
+        exchange: str | bytes,
+        if_unused: bool = False
+    ) -> pika.frame.Method[pika.spec.Exchange.DeleteOk]:
         """
         Delete the exchange.
 
@@ -2619,8 +2622,8 @@ class BlockingChannel:
 
     def exchange_unbind(
         self,
-        destination: str | None = None,
-        source: str | None = None,
+        destination: str | bytes,
+        source: str | bytes,
         routing_key: str = '',
         arguments: dict[str, Any] | None = None
     ) -> pika.frame.Method[pika.spec.Exchange.UnbindOk]:
@@ -2757,7 +2760,7 @@ class BlockingChannel:
     def queue_unbind(
         self,
         queue: str,
-        exchange: str,
+        exchange: str | bytes,
         routing_key: str | None = None,
         arguments: dict[str, Any] | None = None
     ) -> pika.frame.Method[pika.spec.Queue.UnbindOk]:

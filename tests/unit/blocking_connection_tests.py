@@ -448,6 +448,42 @@ class BlockingConnectionTests(unittest.TestCase):
             self.assertEqual(cm.exception.reply_code, 406)
             self.assertEqual(cm.exception.reply_text, 'consumer_timeout')
 
+    @patch.object(blocking_connection.select_connection,
+                  'SelectConnection',
+                  spec_set=SelectConnectionTemplate)
+    def test_process_data_events_skips_a_channel_close_a_channel_call_raised(
+            self, select_connection_class_mock):
+        connection, _ = self._make_open_connection(select_connection_class_mock)
+        channels = []
+        for number in (1, 2):
+            impl_channel_mock = mock.Mock(is_closed=False,
+                                          channel_number=number)
+            channels.append(
+                blocking_connection.BlockingChannel(impl_channel_mock,
+                                                    connection))
+
+        def close_both_channels(*_waiters):
+            for channel in channels:
+                channel._impl.is_closed = True
+                channel._on_channel_closed(
+                    channel._impl,
+                    pika.exceptions.ChannelClosedByBroker(
+                        404, f'channel {channel.channel_number}'))
+
+        with mock.patch.object(
+                connection, '_flush_output',
+                side_effect=close_both_channels), self.assertRaises(
+                    pika.exceptions.ChannelClosedByBroker) as cm:
+            channels[1]._flush_output()
+        self.assertEqual(cm.exception.reply_text, 'channel 2')
+
+        with mock.patch.object(connection, '_flush_output'):
+            with self.assertRaises(pika.exceptions.ChannelClosedByBroker) as cm:
+                connection.process_data_events()
+            self.assertEqual(cm.exception.reply_text, 'channel 1')
+
+            connection.process_data_events()
+
     @staticmethod
     def _make_open_connection(select_connection_class_mock):
         """
