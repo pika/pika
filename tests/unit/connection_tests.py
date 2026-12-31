@@ -738,7 +738,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertEqual(self.connection._next_channel_number(), 2)
         self.connection._channels[2] = closed_channel
         with self.assertRaisesRegex(exceptions.NoFreeChannels,
-                                    'holds the only free number'):
+                                    'has not finished closing'):
             self.connection._next_channel_number()
 
     def test_channel_reuses_closed_number_at_negotiated_channel_max(self):
