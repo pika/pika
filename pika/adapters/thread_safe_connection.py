@@ -37,7 +37,12 @@ if TYPE_CHECKING:
 from pika import frame, spec, validators
 from pika.adapters.select_connection import SelectConnection
 from pika.adapters.utils.io_services_utils import _AsyncTransportBase
-from pika.exceptions import AMQPConnectionError, ConnectionWrongStateError, WorkQueueFullError
+from pika.exceptions import (
+    AMQPConnectionError,
+    ConnectionClosedByClient,
+    ConnectionWrongStateError,
+    WorkQueueFullError,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -2361,6 +2366,12 @@ class Connection:
                     reason = AMQPConnectionError(
                         f'IOLoop thread ended by {type(exc).__name__}')
                     reason.__cause__ = exc
+                # The first cause stands, as in the Java client: a close the application had
+                # started is reported as that close, and the crash is only logged.
+                started = getattr(self._connection, '_error', None)
+                if (self._connection.is_closing and
+                        isinstance(started, ConnectionClosedByClient)):
+                    reason = started
                 try:
                     # Recording the reason closes the gate, so a publisher it releases raises
                     # the reason (#1881). It precedes the log so a failing handler cannot skip it.
@@ -2465,7 +2476,11 @@ class Connection:
                 evt.set()
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
-            self._user_on_close_callback(_connection, reason)
+            reported = reason
+            if self._ioloop_crashed and self._closed_reason is not None:
+                # After a crash the recorded reason stands over what a racing close() left (#1875).
+                reported = self._closed_reason
+            self._user_on_close_callback(_connection, reported)
 
     def _close_after_crash(self, reason: Exception) -> BaseException | None:
         """

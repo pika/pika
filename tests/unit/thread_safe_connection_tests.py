@@ -4484,6 +4484,43 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         self.assertTrue(ctx.exception.__suppress_context__)
         self.assertTrue(conn._connection_pool_shutdown)
 
+    def test_a_crash_during_an_application_close_reports_that_close(self):
+        # As the Java client keeps its first shutdown cause; the crash is still logged.
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn.is_closed = False
+        mock_conn.is_closing = True
+        mock_conn._error = ConnectionClosedByClient(200, 'Normal shutdown')
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'ERROR') as logs:
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        [RuntimeError('crash'), None])
+        self.assertIs(conn._closed_reason, mock_conn._error)
+        mock_conn._terminate_stream.assert_called_once_with(mock_conn._error)
+        self.assertTrue(
+            any('IOLoop thread crashed' in line for line in logs.output))
+
+    def test_a_close_racing_a_crash_leaves_the_crash_as_the_reason(self):
+        closed = []
+        conn, mock_conn, mock_ioloop = self._make_connection(
+            on_close_callback=lambda _c, reason: closed.append(reason))
+        mock_conn.is_closed = False
+        mock_conn.is_closing = False
+        crash = RuntimeError('crash')
+        runs = []
+
+        def start():
+            runs.append(None)
+            if len(runs) == 1:
+                raise crash
+            # The second run: a racing Connection.close's raw close(), then the abort's report.
+            conn._on_connection_closed(
+                mock_conn, ConnectionClosedByClient(200, 'Normal shutdown'))
+
+        with self.assertLogs('pika.adapters.thread_safe_connection', 'ERROR'):
+            self._run_ioloop_body_again(conn, mock_ioloop, start)
+        self.assertIs(conn._closed_reason, crash)
+        self.assertEqual(closed, [crash])
+
     def test_a_crash_after_the_connection_closed_does_not_close_it_again(self):
         conn, mock_conn, mock_ioloop = self._make_connection()
         mock_conn.is_closed = True
