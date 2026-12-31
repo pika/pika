@@ -286,6 +286,8 @@ class TwistedChannel:
             try:
                 method(*args, **kwargs)
             except Exception:
+                # The channel's close would otherwise errback `d`, which nothing holds (#1901).
+                self._calls.discard(d)
                 return defer.fail()
             return d
 
@@ -514,6 +516,7 @@ class TwistedChannel:
                 callback=on_consume_ok,
             )
         except Exception:
+            self._calls.discard(d)
             return defer.fail()
 
         return d
@@ -634,11 +637,14 @@ class TwistedChannel:
         """
         if self._closed:
             return defer.fail(self._closed)
-        self._channel.basic_publish(exchange=exchange,
-                                    routing_key=routing_key,
-                                    body=body,
-                                    properties=properties,
-                                    mandatory=mandatory)
+        try:
+            self._channel.basic_publish(exchange=exchange,
+                                        routing_key=routing_key,
+                                        body=body,
+                                        properties=properties,
+                                        mandatory=mandatory)
+        except Exception:
+            return defer.fail()
         if not self._delivery_confirmation:
             # `Channel.basic_publish()` returns nothing, so without delivery
             # confirmation there is no result to report beyond completion.
@@ -898,7 +904,7 @@ class TwistedChannel:
         )
 
     def exchange_delete(self,
-                        exchange: str | None = None,
+                        exchange: str | bytes,
                         if_unused: bool = False) -> defer.Deferred[Any]:
         """
         Delete the exchange.
@@ -915,8 +921,8 @@ class TwistedChannel:
 
     def exchange_unbind(
             self,
-            destination: str,
-            source: str,
+            destination: str | bytes,
+            source: str | bytes,
             routing_key: str = '',
             arguments: dict[str, Any] | None = None) -> defer.Deferred[Any]:
         """
@@ -1061,7 +1067,7 @@ class TwistedChannel:
     def queue_unbind(
             self,
             queue: str,
-            exchange: str | None,
+            exchange: str | bytes,
             routing_key: str | None = None,
             arguments: dict[str, Any] | None = None) -> defer.Deferred[Any]:
         """
@@ -1219,11 +1225,25 @@ class _TwistedConnectionAdapter(pika.connection.Connection):
         """
         self._transport = None
         error = error.value  # drop the Failure wrapper
-        if isinstance(error, twisted_error.ConnectionDone):
-            # A disconnect pika started already recorded why; a peer EOF did not.
-            if not (self._disconnect_requested and self._error is not None):
-                self._error = error
+        # Reported as `base_connection` reports a lost stream, so the handshake guess applies (#1905).
+        if self._disconnect_requested and self._error is not None:
+            # A disconnect pika started already recorded why, however the transport then ended.
             error = None
+        elif isinstance(error, twisted_error.ConnectionDone):
+            self._error = exceptions.StreamLostError('Transport indicated EOF',
+                                                     host=self.params.host,
+                                                     port=self.params.port)
+            error = None
+        else:
+            reason = exceptions.StreamLostError(
+                f'Stream connection lost: {error!r}',
+                host=self.params.host,
+                port=self.params.port)
+            # A cause marks a failure pika raised, which skips the guess; Twisted's errors are
+            # not OSErrors, so a lost connection is left without one, as a socket error would be.
+            if not isinstance(error, twisted_error.ConnectionClosed):
+                reason.__cause__ = error
+            error = reason
         LOGGER.log(logging.DEBUG if error is None else logging.ERROR,
                    'connection_lost: %r', error)
         self._on_stream_terminated(error)
@@ -1381,14 +1401,16 @@ class TwistedProtocolConnection(protocol.Protocol):
 
     def _on_connection_failed(self,
                               _connection: pika.connection.Connection,
-                              _error_message: Exception | None = None) -> None:
+                              error: Exception | None = None) -> None:
         d, self.ready = self.ready, None
         if d:
-            attempts = self._impl.params.connection_attempts
-            exc = exceptions.AMQPConnectionError(attempts,
-                                                 host=self._impl.params.host,
-                                                 port=self._impl.params.port)
-            d.errback(exc)
+            if error is None:
+                attempts = self._impl.params.connection_attempts
+                error = exceptions.AMQPConnectionError(
+                    attempts,
+                    host=self._impl.params.host,
+                    port=self._impl.params.port)
+            d.errback(error)
 
     def _on_connection_closed(self, _connection: pika.connection.Connection,
                               exception: Exception | Failure) -> None:
