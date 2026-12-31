@@ -5891,5 +5891,109 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         self.assertIs(ctx.exception, boom)
 
 
+class ForcedCloseKeepsARacingReplyTests(_ConnectionHarness, unittest.TestCase):
+    """A reply that lands as a forced close records its reason is still returned (#1958)."""
+
+    def _assert_reply_stands_when_the_forced_close_lands_before_its_wake(
+            self, name, call, reply, expected):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        ch, mock_raw_ch = self._open_channel_on(conn, mock_conn, mock_ioloop)
+
+        class ForcedCloseFirst(threading.Event):
+            armed = True
+
+            def set(self):
+                if self.armed:
+                    self.armed = False
+                    conn._record_forced_close('stuck')
+                super().set()
+
+        register = ch._register_waiter
+
+        def register_with_a_racing_close():
+            ready, error = register()
+            raced = ForcedCloseFirst()
+            waiters = conn._blocking_waiters
+            waiters[waiters.index((ready, error))] = (raced, error)
+            return raced, error
+
+        getattr(mock_raw_ch, name).side_effect = reply
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        with patch.object(ch, '_register_waiter', register_with_a_racing_close):
+            self.assertEqual(call(ch), expected)
+
+    def test_a_reply_stands_when_the_forced_close_lands_before_its_wake(self):
+        # The window #1913 leaves: the reply is recorded but its event is not yet set, so the
+        # forced close writes its reason into the waiter.
+        self._assert_reply_stands_when_the_forced_close_lands_before_its_wake(
+            'queue_declare', lambda ch: ch.queue_declare('q', timeout=1),
+            lambda **kw: kw['callback']('declare-ok'), 'declare-ok')
+        self._assert_reply_stands_when_the_forced_close_lands_before_its_wake(
+            'basic_get', lambda ch: ch.basic_get('q', auto_ack=True, timeout=1),
+            lambda **kw: kw['callback'](None, 'm', 'p', b'body'),
+            ('m', 'p', b'body'))
+
+    def _open_channel_on(self, conn, mock_conn, mock_ioloop):
+        mock_raw_ch = MagicMock()
+        mock_raw_ch.channel_number = 1
+        mock_raw_ch.is_closed = False
+        mock_raw_ch.is_closing = False
+        mock_conn.channel.side_effect = (
+            lambda on_open_callback: on_open_callback(mock_raw_ch))
+        prev = mock_ioloop.add_callback_threadsafe.side_effect
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        try:
+            ch = conn.channel(timeout=1)
+        finally:
+            mock_ioloop.add_callback_threadsafe.side_effect = prev
+        return ch, mock_raw_ch
+
+    def test_a_reply_recorded_before_a_forced_close_is_returned(self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        ch, mock_raw_ch = self._open_channel_on(conn, mock_conn, mock_ioloop)
+
+        ok_frame = MagicMock()
+
+        def declare_and_force_close(**_kw):
+            cb = _kw['callback']
+            cb(ok_frame)
+            conn._record_forced_close('stuck')
+
+        mock_raw_ch.queue_declare.side_effect = declare_and_force_close
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        self.assertIs(ch.queue_declare('q', timeout=1), ok_frame)
+
+        # Fresh connection for basic_get(auto_ack=True)
+        conn2, mock_conn2, mock_ioloop2 = self._make_connection()
+        ch2, mock_raw_ch2 = self._open_channel_on(conn2, mock_conn2,
+                                                  mock_ioloop2)
+
+        def get_and_force_close(queue, callback, auto_ack):
+            callback(mock_raw_ch2, 'm', 'p', b'body')
+            conn2._record_forced_close('stuck')
+
+        mock_raw_ch2.basic_get.side_effect = get_and_force_close
+        mock_ioloop2.add_callback_threadsafe.side_effect = lambda cb: cb()
+        self.assertEqual(ch2.basic_get('q', auto_ack=True, timeout=1),
+                         ('m', 'p', b'body'))
+
+        # Also preserve Basic.GetEmpty across a concurrent _record_forced_close
+        conn3, mock_conn3, mock_ioloop3 = self._make_connection()
+        ch3, mock_raw_ch3 = self._open_channel_on(conn3, mock_conn3,
+                                                  mock_ioloop3)
+        empty_cb_holder = []
+        mock_raw_ch3.add_callback.side_effect = (
+            lambda cb, **_kw: empty_cb_holder.append(cb))
+
+        def get_empty_and_force_close(queue, callback, auto_ack):
+            empty_cb_holder[0](MagicMock())
+            conn3._record_forced_close('stuck')
+
+        mock_raw_ch3.basic_get.side_effect = get_empty_and_force_close
+        mock_ioloop3.add_callback_threadsafe.side_effect = lambda cb: cb()
+        self.assertEqual(ch3.basic_get('q', auto_ack=True, timeout=1),
+                         (None, None, None))
+
+
 if __name__ == '__main__':
     unittest.main()

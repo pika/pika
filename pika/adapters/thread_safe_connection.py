@@ -1162,7 +1162,9 @@ class Channel:
             self._unregister_waiter(ready, error)
             self._release_close_callback(_on_chan_close)
 
-        if error[0] is not None:
+        # A reply stands over a connection close that raced it (#1958).
+        reason = self._wrapper._closed_reason
+        if error[0] is not None and not (result and error[0] is reason):
             raise _reraisable(error[0], self._wrapper._closed_reason,
                               self._wrapper._closed_reason_tb)
         return result[0]
@@ -1384,15 +1386,15 @@ class Channel:
         :raises TimeoutError: if *timeout* expires before the response arrives.
         """
         ready, error = self._register_waiter()
-        result = [None, None, None]
+        # One append, so a forced close that wakes the caller mid-reply never sees half of it.
+        result: list[tuple[Any, ...]] = []
 
         def _on_get_ok(ch, method, properties, body) -> None:
-            result[0] = method
-            result[1] = properties
-            result[2] = body
+            result.append((method, properties, body))
             ready.set()
 
         def _on_get_empty(method_frame) -> None:
+            result.append((None, None, None))
             ready.set()
 
         def _on_chan_close(ch, reason) -> None:
@@ -1433,10 +1435,12 @@ class Channel:
                 _on_chan_close, lambda: self._channel.remove_callback(
                     _on_get_empty, [spec.Basic.GetEmpty]))
 
-        if error[0] is not None:
+        # A reply stands over a connection close that raced it (#1958).
+        reason = self._wrapper._closed_reason
+        if error[0] is not None and not (result and error[0] is reason):
             raise _reraisable(error[0], self._wrapper._closed_reason,
                               self._wrapper._closed_reason_tb)
-        return tuple(result)
+        return result[0] if result else (None, None, None)
 
     def add_on_cancel_callback(self, callback) -> None:
         """
