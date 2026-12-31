@@ -293,13 +293,26 @@ def decode_frame(
     if frame_type == spec.FRAME_METHOD:
 
         # Get the Method ID from the frame data
-        method_id = _METHOD_ID.unpack_from(frame_data)[0]
+        try:
+            method_id = _METHOD_ID.unpack_from(frame_data)[0]
+        except struct.error as error:
+            raise exceptions.InvalidFrameError(
+                f'Method frame payload too short: {len(frame_data)} bytes'
+            ) from error
 
         # Get a Method object for this method_id
-        method = spec.methods[method_id]()
+        try:
+            method = spec.methods[method_id]()
+        except KeyError as error:
+            raise exceptions.InvalidFrameError(
+                f'Unknown method ID: {method_id:#010x}') from error
 
         # Decode the content
-        method.decode(frame_data, 4)
+        try:
+            method.decode(frame_data, 4)
+        except (struct.error, IndexError) as error:
+            raise exceptions.InvalidFrameError(
+                f'Malformed method frame for {method_id:#010x}') from error
 
         # Return the amount of data consumed and the Method object
         return frame_end, Method(channel_number, method)
@@ -307,10 +320,20 @@ def decode_frame(
     if frame_type == spec.FRAME_HEADER:
 
         # Return the header class and body size
-        class_id, _weight, body_size = _CONTENT_HEADER.unpack_from(frame_data)
+        try:
+            class_id, _weight, body_size = _CONTENT_HEADER.unpack_from(
+                frame_data)
+        except struct.error as error:
+            raise exceptions.InvalidFrameError(
+                f'Content header frame payload too short: {len(frame_data)} bytes'
+            ) from error
 
         # Get the Properties type
-        properties = spec.props[class_id]()
+        try:
+            properties = spec.props[class_id]()
+        except KeyError as error:
+            raise exceptions.InvalidFrameError(
+                f'Unknown content header class ID: {class_id}') from error
 
         # Decode the properties
         try:
@@ -320,6 +343,10 @@ def decode_frame(
             header = Header(channel_number, body_size, spec.props[class_id]())
             header.decode_error = error
             return frame_end, header
+        except (struct.error, IndexError) as error:
+            raise exceptions.InvalidFrameError(
+                f'Malformed content header frame for class {class_id}'
+            ) from error
 
         # Return a Header frame
         return frame_end, Header(channel_number, body_size, properties)
