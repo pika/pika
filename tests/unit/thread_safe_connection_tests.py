@@ -5814,11 +5814,17 @@ class ChannelAddOnCloseCallbackTests(_ConnectionHarness, unittest.TestCase):
         ch = Channel(MagicMock(is_closed=False, is_closing=False), conn)
         received = []
         ch.add_on_close_callback(lambda c, r: received.append((c, r)))
+        # The callbacks run before the queued deliveries drain, not behind them.
+        seen_by_drain = []
+        drain = conn._drain_pools_after_ioloop
+        conn._drain_pools_after_ioloop = lambda: (seen_by_drain.append(
+            list(received)), drain())
         release.set()
         conn._ioloop_thread.join(timeout=5)
         self.assertFalse(conn._ioloop_thread.is_alive())
 
         self.assertEqual(received, [(ch, conn._closed_reason)])
+        self.assertEqual(seen_by_drain, [received])
         self.assertIsNotNone(conn._closed_reason)
         self.assertEqual(conn._close_listening_channels, [])
 

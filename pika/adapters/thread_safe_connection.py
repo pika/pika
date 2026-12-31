@@ -1507,9 +1507,10 @@ class Channel:
         [`Channel`][pika.adapters.thread_safe_connection.Channel] and *reason* is the exception
         describing the close: [`ChannelClosedByBroker`][pika.exceptions.ChannelClosedByBroker],
         [`ChannelClosedByClient`][pika.exceptions.ChannelClosedByClient], or the connection's close
-        reason when the connection ends first. It runs on the IOLoop thread, ahead of any
-        deliveries still queued on the consumer work pool, so it must return quickly and must not
-        call blocking channel methods. If the channel or its connection has already closed,
+        reason when the connection ends first. It runs on the IOLoop thread without waiting behind
+        the deliveries queued on the consumer work pool, which may still be running; to stop
+        handling them, set a flag here and check it in the delivery callback. It must return
+        quickly and must not call blocking channel methods. If the channel or its connection has already closed,
         *callback* runs at once on the calling thread. Registering the same callable twice runs it
         twice. An exception it raises is logged.
 
