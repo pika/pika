@@ -1845,7 +1845,7 @@ class Channel:
     def queue_unbind(
         self,
         queue,
-        exchange=None,
+        exchange: str | bytes,
         routing_key=None,
         arguments=None,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
@@ -1971,8 +1971,8 @@ class Channel:
 
     def exchange_unbind(
         self,
-        destination,
-        source,
+        destination: str | bytes,
+        source: str | bytes,
         routing_key: str = '',
         arguments=None,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
@@ -2006,7 +2006,7 @@ class Channel:
 
     def exchange_delete(
         self,
-        exchange=None,
+        exchange: str | bytes,
         if_unused: bool = False,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
     ) -> frame.Method[spec.Exchange.DeleteOk]:
@@ -2390,17 +2390,16 @@ class Connection:
         self._ioloop_thread._pika_ioloop = True  # type: ignore[attr-defined]
         self._ioloop_thread.start()
 
-        # Block the calling thread until the connection is open or fails.
-        if not self._connected_event.wait(timeout=timeout):
-            self._connect_error = TimeoutError(
-                f'connection attempt timed out after {timeout} seconds')
+        try:
+            if not self._connected_event.wait(timeout=timeout):
+                raise TimeoutError(
+                    f'connection attempt timed out after {timeout} seconds')
+        except BaseException:
+            # Even if the handshake just succeeded, the caller won't get the connection.
             self._connection.ioloop.add_callback_threadsafe(
                 self._connection.ioloop.stop)
-            # Wait for the IOLoop thread to exit so it can shut down the
-            # consumer and connection pools before we raise.  Otherwise
-            # those pools' worker threads outlive __init__.
             self._ioloop_thread.join(timeout=timeout)
-            raise self._connect_error
+            raise
         if self._connect_error is not None:
             # IOLoop thread already exited (open-error path stops the
             # IOLoop) but its cleanup tail may still be running; wait

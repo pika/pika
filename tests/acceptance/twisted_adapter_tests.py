@@ -9,7 +9,8 @@ from twisted.internet import defer, reactor
 from twisted.internet import error as twisted_error
 from twisted.python.failure import Failure
 
-from pika import spec
+import pika
+from pika import exceptions, spec
 from pika.adapters.twisted_connection import (
     ClosableDeferredQueue,
     ReceivedMessage,
@@ -210,6 +211,8 @@ class TwistedChannelTestCase(TestCase):
         d = self.channel.basic_consume(queue='testqueue')
         self.assertFailure(d, RuntimeError)
         assert d.called
+        # A Deferred left here is errbacked, unhandled, when the channel closes.
+        self.assertEqual(self.channel._calls, set())
 
     def test_basic_consume_errback_on_close(self):
         # Verify Deferreds that haven't had their callback invoked errback when
@@ -297,6 +300,7 @@ class TwistedChannelTestCase(TestCase):
         d = self.channel.queue_declare(queue='testqueue')
         self.assertFailure(d, RuntimeError)
         assert d.called
+        self.assertEqual(self.channel._calls, set())
 
     def test_method_not_wrapped(self):
         # Test that only methods that can be wrapped are wrapped.
@@ -577,6 +581,12 @@ class TwistedChannelTestCase(TestCase):
             properties=None)
         assert d.called
 
+    def test_basic_publish_failure_returns_a_failed_deferred(self):
+        self.pika_channel.basic_publish.side_effect = RuntimeError('testing')
+        d = self.channel.basic_publish('', '', b'')
+        self.assertFailure(d, RuntimeError)
+        assert d.called
+
     @pytest.mark.timeout(5)
     def test_basic_publish_closed(self):
         # Verify that a Failure is returned when the channel's basic_publish
@@ -759,6 +769,38 @@ class TwistedChannelTestCase(TestCase):
         assert d.called
 
     @pytest.mark.timeout(5)
+    def test_cancelled_call_ignores_its_late_reply_and_the_close(self):
+        self.pika_channel.queue_declare.__name__ = 'queue_declare'
+        d = self.channel.queue_declare(queue='testqueue')
+        d.cancel()
+        self.assertFailure(d, defer.CancelledError)
+        self.assertEqual(self.channel._calls, set())
+        # Twisted suppresses one late callback after a cancel; a second
+        # firing, from the close, is what raised AlreadyCalledError.
+        self.pika_channel.queue_declare.call_args[1]['callback']('late')
+        self.channel._on_channel_closed(mock.Mock(), RuntimeError('testing'))
+        assert self.channel.on_closed.called
+
+    @pytest.mark.timeout(5)
+    def test_cancelled_basic_consume_cancels_the_consumer(self):
+        self.pika_channel.is_open = True
+        d = self.channel.basic_consume(queue='testqueue')
+        d.cancel()
+        self.assertFailure(d, defer.CancelledError)
+        kwargs = self.pika_channel.basic_consume.call_args[1]
+        kwargs['callback'](Method(
+            1, spec.Basic.ConsumeOk(consumer_tag='testconsumertag')))
+        self.pika_channel.basic_cancel.assert_called_once_with(
+            'testconsumertag')
+        kwargs['on_message_callback'](self.pika_channel,
+                                      spec.Basic.Deliver(delivery_tag=3), None,
+                                      b'in flight')
+        self.pika_channel.basic_reject.assert_called_once_with(3, requeue=True)
+        self.assertEqual(self.channel._consumers, {})
+        self.assertEqual(self.channel._calls, set())
+        self.channel._on_channel_closed(mock.Mock(), RuntimeError('testing'))
+
+    @pytest.mark.timeout(5)
     def test_delivery_confirmation_errback_on_close(self):
         # Verify deliveries that haven't had their callback invoked errback when
         # the channel closes.
@@ -827,6 +869,38 @@ class TwistedProtocolConnectionTestCase(TestCase):
         self.assertEqual(len(self.conn._calls), 0)
         self.assertFailure(d, RuntimeError)
         assert d.called
+
+    @pytest.mark.timeout(5)
+    def test_cancelled_channel_is_closed_and_the_connection_close_fires(self):
+        impl_channel = mock.Mock(is_closing=False, is_closed=False)
+        self.conn_impl_mock.channel.return_value = impl_channel
+        self.conn._on_connection_ready(mock.Mock())
+        closed = self.conn.closed
+        assert closed is not None
+
+        d = self.conn.channel()
+        d.cancel()
+        self.assertFailure(d, defer.CancelledError)
+        impl_channel.close.assert_called_once_with()
+        self.assertEqual(len(self.conn._calls), 0)
+        # A late open callback, which the real channel suppresses once closing.
+        self.conn_impl_mock.channel.call_args[0][1](impl_channel)
+
+        self.conn._on_connection_closed(mock.Mock(), RuntimeError('testing'))
+        assert closed.called
+
+    @pytest.mark.timeout(5)
+    def test_connection_close_skips_a_channel_an_errback_cancelled(self):
+        self.conn_impl_mock.channel.return_value = mock.Mock(is_closing=False,
+                                                             is_closed=False)
+        self.conn._on_connection_ready(mock.Mock())
+        closed = self.conn.closed
+        assert closed is not None
+        first, second = self.conn.channel(), self.conn.channel()
+        for d, other in ((first, second), (second, first)):
+            d.addErrback(lambda _f, o=other: o.cancel())
+        self.conn._on_connection_closed(mock.Mock(), RuntimeError('testing'))
+        assert closed.called
 
     @pytest.mark.timeout(5)
     def test_channel_raises_impl_error_synchronously(self):
@@ -1070,7 +1144,9 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         error = Failure(RuntimeError('testreason'))
         self.conn.connection_lost(error)
-        self.conn._on_stream_terminated.assert_called_with(error.value)
+        (reason,), _ = self.conn._on_stream_terminated.call_args
+        self.assertIsInstance(reason, exceptions.StreamLostError)
+        self.assertIs(reason.__cause__, error.value)
         self.assertIsNone(self.conn._transport)
 
     def test_connection_lost_connectiondone(self):
@@ -1079,7 +1155,8 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.conn._on_stream_terminated = mock.Mock()
         error = Failure(twisted_error.ConnectionDone())
         self.conn.connection_lost(error)
-        self.assertEqual(self.conn._error, error.value)
+        self.assertIsInstance(self.conn._error, exceptions.StreamLostError)
+        self.assertIn('EOF', str(self.conn._error))
         self.conn._on_stream_terminated.assert_called_with(None)
         self.assertIsNone(self.conn._transport)
 
@@ -1093,14 +1170,47 @@ class TwistedConnectionAdapterTestCase(TestCase):
         self.assertIs(self.conn._error, reason)
         self.conn._on_stream_terminated.assert_called_with(None)
 
+    def test_connection_lost_keeps_the_reason_when_the_teardown_is_not_clean(
+            self):
+        self.conn._on_stream_terminated = mock.Mock()
+        self.conn.connection_made(mock.Mock())
+        reason = ConnectionClosedByBroker(403, 'ACCESS_REFUSED')
+        self.conn._terminate_stream(reason)
+        self.conn.connection_lost(Failure(twisted_error.ConnectionLost()))
+        self.assertIs(self.conn._error, reason)
+        self.conn._on_stream_terminated.assert_called_with(None)
+
     def test_connection_lost_reports_a_peer_eof_during_a_graceful_close(self):
         # close() records ConnectionClosedByClient before CloseOk arrives, without disconnecting.
         self.conn._on_stream_terminated = mock.Mock()
         self.conn.connection_made(mock.Mock())
         self.conn._error = ConnectionClosedByClient(200, 'bye')
-        done = twisted_error.ConnectionDone()
-        self.conn.connection_lost(Failure(done))
-        self.assertIs(self.conn._error, done)
+        self.conn.connection_lost(Failure(twisted_error.ConnectionDone()))
+        self.assertIsInstance(self.conn._error, exceptions.StreamLostError)
+
+    def test_a_lost_stream_during_the_handshake_is_reported_like_other_adapters(
+            self):
+        on_open_error = mock.Mock()
+        for lost, state, expected in (
+            (twisted_error.ConnectionDone(), self.conn.CONNECTION_START,
+             exceptions.ProbableAuthenticationError),
+            (twisted_error.ConnectionLost(), self.conn.CONNECTION_PROTOCOL,
+             exceptions.IncompatibleProtocolError),
+            (exceptions.InvalidFrameError('bad'), self.conn.CONNECTION_TUNE,
+             exceptions.StreamLostError),
+        ):
+            with self.subTest(lost=type(lost).__name__):
+                conn = _TwistedConnectionAdapter(
+                    pika.ConnectionParameters(),
+                    on_open_callback=mock.Mock(),
+                    on_open_error_callback=on_open_error,
+                    on_close_callback=mock.Mock(),
+                    custom_reactor=mock.Mock())
+                conn.connection_made(mock.Mock())
+                conn.connection_state = state
+                conn.connection_lost(Failure(lost))
+                error = on_open_error.call_args[0][1]
+                self.assertIsInstance(error, expected)
 
     def test_data_received(self):
         # Verify that the received data is forwarded to the Connection.
