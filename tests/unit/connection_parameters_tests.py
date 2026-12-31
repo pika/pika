@@ -566,9 +566,9 @@ class ParametersTests(ParametersTestsBase):
         for name in ('channel_max', 'connection_attempts', 'frame_max',
                      'heartbeat'):
             for value in (True, False):
-                with self.subTest(name=name, value=value):
-                    with self.assertRaises(TypeError):
-                        setattr(params, name, value)
+                with self.subTest(name=name, value=value), \
+                        self.assertRaises(TypeError):
+                    setattr(params, name, value)
 
     def test_ssl_options(self):
         params = connection.Parameters()

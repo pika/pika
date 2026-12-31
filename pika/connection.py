@@ -392,9 +392,9 @@ class Parameters:
             will be used to override the broker's proposal.
         """
         if value is not None:
-            if isinstance(value, bool) or (
-                    not isinstance(value, numbers.Integral)
-                    and not callable(value)):
+            if isinstance(value,
+                          bool) or (not isinstance(value, numbers.Integral) and
+                                    not callable(value)):
                 raise TypeError(
                     f'heartbeat must be an int or a callable function, but got {value!r}'
                 )
