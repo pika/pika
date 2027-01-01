@@ -5323,6 +5323,38 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         conn.close()  # must not raise
         mock_conn.close.assert_called_once()
 
+    def test_close_zero_timeout_after_sending_close_reports_broker_no_response(
+            self):
+        """A zero-timeout close that sent Connection.Close must not report never asked (#2003)."""
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = True
+
+        def run_first_callback(cb):
+            if cb is not mock_ioloop.stop:
+                cb()
+
+        mock_ioloop.add_callback_threadsafe.side_effect = run_first_callback
+
+        conn.close(timeout=0)
+
+        mock_conn.close.assert_called_once()
+        self.assertEqual(
+            str(conn._closed_reason),
+            'connection force-closed: broker did not respond to close')
+
+    def test_close_zero_timeout_without_sending_close_reports_never_asked(
+            self):
+        """A forced close where _safe_close never ran must report the broker was never asked."""
+        conn, mock_conn, _mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = True
+
+        conn.close(timeout=0)
+
+        mock_conn.close.assert_not_called()
+        self.assertIn('the broker was never asked', str(conn._closed_reason))
+
     def test_close_is_noop_when_already_closed(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         conn._closed_reason = Exception('already closed')
