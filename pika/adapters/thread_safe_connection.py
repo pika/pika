@@ -2761,7 +2761,7 @@ class Connection:
             self._publish_gate.wait_for_waiters(close_deadline)
 
         close_sent = threading.Event()
-        
+
         def _safe_close() -> None:
             try:
                 self._connection.close()
