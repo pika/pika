@@ -5343,8 +5343,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             str(conn._closed_reason),
             'connection force-closed: broker did not respond to close')
 
-    def test_close_zero_timeout_without_sending_close_reports_never_asked(
-            self):
+    def test_close_zero_timeout_without_sending_close_reports_never_asked(self):
         """A forced close where _safe_close never ran must report the broker was never asked."""
         conn, mock_conn, _mock_ioloop = self._make_connection()
         conn._ioloop_thread = MagicMock()
