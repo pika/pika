@@ -328,14 +328,23 @@ class _Timer:
                     self._num_cancellations -= 1
 
             # Invoke ready timeout callbacks
-            for timeout in ready_timeouts:
+            for index, timeout in enumerate(ready_timeouts):
                 if timeout.callback is None:
                     # Must have been canceled from a prior callback
                     self._num_cancellations -= 1
                     continue
 
-                timeout.callback()
+                callback = timeout.callback
                 timeout.callback = None
+                try:
+                    callback()
+                except BaseException:
+                    # The loop may resume after the caller handles the error.
+                    # Restore unprocessed timers, including cancellations.
+                    if self._timeout_heap is not None:
+                        for pending in ready_timeouts[index + 1:]:
+                            heapq.heappush(self._timeout_heap, pending)
+                    raise
 
             # Garbage-collect canceled timeouts if they exceed threshold
             if (self._num_cancellations >= self._GC_CANCELLATION_THRESHOLD and

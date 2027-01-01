@@ -225,6 +225,32 @@ class TimeoutClassTests(unittest.TestCase):
 class TimerClassTests(unittest.TestCase):
     """Test select_connection._Timer class."""
 
+    def test_callback_error_preserves_other_ready_timeouts(self):
+        timer = select_connection._Timer()
+        pending = mock.Mock()
+        cancelled = mock.Mock()
+
+        def fail():
+            timer.remove_timeout(to_cancel)
+            raise RuntimeError('callback failed')
+
+        with mock.patch('pika._utils.time_now', return_value=10) as now:
+            failed = timer.call_later(1, fail)
+            to_cancel = timer.call_later(2, cancelled)
+            timer.call_later(3, pending)
+            now.return_value = 14
+            with self.assertRaisesRegex(RuntimeError, 'callback failed'):
+                timer.process_timeouts()
+
+            pending.assert_not_called()
+            timer.process_timeouts()
+            timer.process_timeouts()
+
+        pending.assert_called_once_with()
+        cancelled.assert_not_called()
+        self.assertIsNone(failed.callback)
+        self.assertEqual(timer._num_cancellations, 0)
+
     def test_close_empty(self):
         timer = select_connection._Timer()
         timer.close()
