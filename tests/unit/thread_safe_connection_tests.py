@@ -170,6 +170,10 @@ def _tb_depth(exc):
     return depth
 
 
+def _raise(exc):
+    raise exc
+
+
 def _raised(exc):
     """
     Give *exc* a traceback by raising and catching it.
@@ -1490,6 +1494,76 @@ class ChannelTests(unittest.TestCase):
         gate.set_writing_paused(False)
         publisher.join(timeout=5)
         self.assertFalse(publisher.is_alive())
+        wrapper._schedule_unchecked.assert_called_once()
+
+    @staticmethod
+    def _close_raw_channel(raw_ch, reason):
+        raw_ch.is_open = False
+        raw_ch._closing_reason = reason
+        raw_ch._raise_if_not_open.side_effect = lambda: _raise(
+            exceptions.ChannelWrongStateError('Channel is closed.'))
+
+    def test_basic_publish_raises_on_a_closed_channel(self):
+        ch, raw_ch, wrapper = self._gated_channel()
+        reason = exceptions.ChannelClosedByBroker(404, 'NOT_FOUND')
+        self._close_raw_channel(raw_ch, reason)
+        with self.assertRaises(exceptions.ChannelWrongStateError) as ctx:
+            ch.basic_publish('ex', 'rk', b'body')
+        self.assertIs(ctx.exception.__cause__, reason)
+        wrapper._schedule_unchecked.assert_not_called()
+        self.assertEqual(wrapper._publish_gate.pending(), (0, 0))
+
+    def test_basic_publish_on_a_closed_channel_does_not_wait_at_the_gate(self):
+        ch, raw_ch, wrapper = self._gated_channel()
+        wrapper._publish_gate.set_writing_paused(True)
+        self._close_raw_channel(raw_ch, None)
+        wrapper._publish_gate.admit = MagicMock()
+        with self.assertRaises(exceptions.ChannelWrongStateError):
+            ch.basic_publish('ex', 'rk', b'body')
+        wrapper._publish_gate.admit.assert_not_called()
+
+    def test_basic_publish_raises_if_the_channel_closes_while_it_waits(self):
+        ch, raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        self.addCleanup(gate.close)  # releases the publisher if the test fails
+        errors = []
+
+        def publish():
+            try:
+                ch.basic_publish('ex', 'rk', b'body')
+            except Exception as error:
+                errors.append(error)
+
+        publisher = threading.Thread(target=publish, daemon=True)
+        publisher.start()
+        _wait_for_waiters(gate)
+        self._close_raw_channel(raw_ch, None)
+        gate.set_writing_paused(False)
+        publisher.join(timeout=5)
+        self.assertFalse(publisher.is_alive())
+        self.assertEqual([type(error) for error in errors],
+                         [exceptions.ChannelWrongStateError])
+        wrapper._schedule_unchecked.assert_not_called()
+        self.assertEqual(gate.pending(), (0, 0))
+
+    def test_basic_publish_names_the_connection_when_it_is_closing_too(self):
+        for start_close in (
+                lambda wrapper: wrapper._publish_gate.start_closing(),
+                lambda wrapper: setattr(wrapper._connection, 'is_open', False)):
+            ch, raw_ch, wrapper = self._gated_channel()
+            self._close_raw_channel(raw_ch, None)
+            start_close(wrapper)
+            with self.assertRaises(ConnectionWrongStateError):
+                ch.basic_publish('ex', 'rk', b'body')
+
+    def test_basic_publish_on_an_ioloop_thread_does_not_raise_for_a_closed_channel(
+            self):
+        ch, raw_ch, wrapper = self._gated_channel()
+        self._close_raw_channel(raw_ch, None)
+        with patch('pika.adapters.thread_safe_connection._on_an_ioloop_thread',
+                   return_value=True):
+            ch.basic_publish('ex', 'rk', b'body')
         wrapper._schedule_unchecked.assert_called_once()
 
     def test_basic_publish_does_not_grow_close_reason_traceback(self):
