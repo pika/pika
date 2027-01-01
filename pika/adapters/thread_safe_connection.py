@@ -2814,8 +2814,8 @@ class Connection:
             # _safe_close never having sent Connection.Close.
             self._record_forced_close(
                 'the close timeout expired while running queued callbacks, so '
-                'the broker was never asked' if not close_sent.is_set() else
-                None)
+                'the broker was never asked'
+                if not close_sent.is_set() else None)
             # Normally the IOLoop tail already claimed these pools, making the
             # calls no-ops; bound them in case this thread reaches them first.
             self._shutdown_all_consumer_pools(
