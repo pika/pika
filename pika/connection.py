@@ -1464,8 +1464,9 @@ class Connection(abc.ABC):
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
-            without *channel_number*, the only free number within it belongs to a closed channel
-            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
+            without *channel_number*, every number left within it belongs to a channel that has not
+            finished closing; from a closed one's close callbacks, reuse its number with
+            `channel(ch.channel_number)`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
@@ -1907,15 +1908,18 @@ class Connection(abc.ABC):
         # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
         in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
         if in_use >= limit:
-            raise exceptions.NoFreeChannels(host=self.params.host,
-                                            port=self.params.port)
+            raise exceptions.NoFreeChannels(
+                'The connection has run out of free channels: '
+                f'{in_use} of channel_max {limit} are in use',
+                host=self.params.host,
+                port=self.params.port)
 
     def _next_channel_number(self) -> int:
         """
         Return the lowest number within `channel_max` that no channel holds.
 
         :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`, or a
-            closed channel whose close callbacks are still running holds the only free number.
+            channel that has not finished closing holds every number left.
         """
         self._check_free_channel()
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
@@ -1923,8 +1927,11 @@ class Connection(abc.ABC):
             if num not in self._channels:
                 return num
         # Leave a closed holder's number to an explicit reuse from its own close callbacks.
-        raise exceptions.NoFreeChannels(host=self.params.host,
-                                        port=self.params.port)
+        raise exceptions.NoFreeChannels(
+            'The connection has run out of free channels: every number left within channel_max '
+            f'{limit} is held by a channel that has not finished closing',
+            host=self.params.host,
+            port=self.params.port)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """

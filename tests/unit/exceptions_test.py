@@ -280,6 +280,15 @@ class ExceptionTests(unittest.TestCase):
         self.assertEqual(
             repr(exceptions.NoFreeChannels()),
             'NoFreeChannels: The connection has run out of free channels')
+        self.assertEqual(repr(exceptions.NoFreeChannels('2 of 2 in use')),
+                         'NoFreeChannels: 2 of 2 in use')
+        self.assertEqual(repr(exceptions.NoFreeChannels('a', 'b')),
+                         "NoFreeChannels: ('a', 'b')")
+
+    def test_no_free_channels_str_is_not_empty(self):
+        self.assertEqual(str(exceptions.NoFreeChannels()),
+                         'The connection has run out of free channels')
+        self.assertEqual(str(exceptions.NoFreeChannels('2 of 2')), '2 of 2')
 
     def test_connection_wrong_state_error_repr_no_args(self):
         self.assertEqual(
