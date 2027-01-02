@@ -16,4 +16,6 @@ The Twisted adapter now reports a lost connection as the other adapters do. `Twi
 
 A NaN `timeout` on `pika.Connection` and its channels' blocking methods, or a NaN `inactivity_timeout` on `BlockingChannel.consume`, now raises `ValueError` before anything is sent; `close` and `abort` read it as no time at all. A `timeout` above `threading.TIMEOUT_MAX`, such as infinity, now waits without a limit instead of raising `OverflowError` (#1907).
 
+Under TLS 1.3, when pika receives the broker's alert refusing the client certificate, the connection attempt now ends with `StreamLostError`, carrying the `ssl.SSLError` alert as its `__cause__`. In 1.5.2 it was reported as `IncompatibleProtocolError`, which is still what pika reports when the broker resets the connection before the alert is read (#1917).
+
 The same notes are in the changelog, which also carries the full version history: https://pika.github.io/pika/latest/changelog/
