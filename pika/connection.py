@@ -1905,8 +1905,10 @@ class Connection(abc.ABC):
         if len(self._channels) < limit:
             return
         # A closed channel no longer counts: the broker frees it before sending CloseOk, or on
-        # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
-        in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
+        # reading ours, which precedes any Channel.Open a close callback sends. A closing one counts
+        # unless we already sent CloseOk for a crossing broker close (#1904); its number stays held.
+        in_use = sum(1 for ch in self._channels.values()
+                     if not (ch.is_closed or ch._close_ok_sent))
         if in_use >= limit:
             raise exceptions.NoFreeChannels(
                 'The connection has run out of free channels: '
