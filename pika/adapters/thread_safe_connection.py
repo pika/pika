@@ -461,6 +461,15 @@ class _PublishGate:
                 self._pending_bytes())
 
 
+def _encodes(reply_code: int, reply_text: str) -> bool:
+    """Whether a ``Channel.Close`` with this reply code and text can be encoded."""
+    try:
+        spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
+    except Exception:
+        return False
+    return True
+
+
 def _on_an_ioloop_thread() -> bool:
     """True on the IOLoop thread of any `Connection`."""
     return getattr(threading.current_thread(), '_pika_ioloop', False)
@@ -2044,8 +2053,14 @@ class Channel:
             regardless. Defaults to 10 seconds. Pass ``None`` to wait indefinitely.
         :raises Exception: if the connection is closed or the channel is closed by the broker rather
             than by this client.
+        :raises ShortStringTooLong: if the channel is open and *reply_text* encodes to more than 255
+            bytes, before any consumer is cancelled.
         """
         timeout = _close_budget(timeout)
+
+        if not (self._channel.is_closed or self._channel.is_closing):
+            # Refuse a bad reason before the quiesce cancels the consumers (#1971).
+            spec.Channel.Close(reply_code, reply_text, 0, 0).encode()
         deadline = None if timeout is None else time.monotonic() + timeout
         # Registered before the quiesce below, so a connection that is already
         # gone raises here rather than after a pointless cancel-and-drain, and
@@ -2122,6 +2137,9 @@ class Channel:
         Equivalent to [`close`][pika.adapters.thread_safe_connection.Channel.close] but never raises.  Useful in error-recovery paths where the
         channel may already be in a bad state and the caller only wants a best-effort shutdown.
 
+        A reply code or text that cannot be encoded is replaced by the default, so the channel still
+        closes.
+
         Safe to call from any thread.
 
         :param reply_code: Close reason code to send to the broker.
@@ -2129,6 +2147,13 @@ class Channel:
         :param timeout: Seconds to wait for Channel.CloseOk before treating the channel as closed
             regardless. Defaults to 10 seconds. Pass ``None`` to wait indefinitely.
         """
+        if not _encodes(reply_code, reply_text):
+            LOGGER.debug('channel abort() replaced a reason it cannot send')
+            # Each part is checked against a known-good other, so only the bad one is replaced.
+            if not _encodes(reply_code, 'Normal shutdown'):
+                reply_code = 0
+            if not _encodes(0, reply_text):
+                reply_text = 'Normal shutdown'
         try:
             self.close(reply_code=reply_code,
                        reply_text=reply_text,
