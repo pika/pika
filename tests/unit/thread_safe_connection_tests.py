@@ -5891,5 +5891,137 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         self.assertIs(ctx.exception, boom)
 
 
+class InterruptedCallCleanupTests(_ConnectionHarness, unittest.TestCase):
+    """An exception around scheduling must not leave waiters or channels tracked."""
+
+    def _open_raw_channel(self, mock_conn):
+        raw_ch = MagicMock()
+
+        def fake_channel(on_open_callback):
+            on_open_callback(raw_ch)
+            return raw_ch
+
+        mock_conn.channel.side_effect = fake_channel
+        return raw_ch
+
+    def _capture_channels(self):
+        created = []
+        real_channel = Channel
+
+        def make_channel(*args, **kwargs):
+            ch = real_channel(*args, **kwargs)
+            created.append(ch)
+            return ch
+
+        target = 'pika.adapters.thread_safe_connection.Channel'
+        patcher = patch(target, side_effect=make_channel)
+        return created, patcher
+
+    def test_channel_schedule_error_unregisters_waiter(self):
+        conn, _mock_conn, mock_ioloop = self._make_exited_connection()
+        boom = RuntimeError('scheduling channel open failed')
+        mock_ioloop.add_callback_threadsafe.side_effect = boom
+
+        with self.assertRaises(RuntimeError) as ctx:
+            conn.channel()
+
+        self.assertIs(ctx.exception, boom)
+        self.assertEqual(conn._blocking_waiters, [])
+
+    def test_blocking_rpc_schedule_error_unregisters_waiter(self):
+        ch, raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        boom = RuntimeError('scheduling RPC failed')
+        wrapper._schedule_unchecked.side_effect = boom
+
+        with self.assertRaises(RuntimeError) as ctx:
+            ch.queue_declare(queue='q')
+
+        self.assertIs(ctx.exception, boom)
+        self.assertEqual(wrapper._blocking_waiters, [])
+        raw_ch.add_on_close_callback.assert_not_called()
+
+    def test_channel_hook_schedule_error_drops_wrapper(self):
+        conn, mock_conn, mock_ioloop = self._make_exited_connection()
+        raw_ch = self._open_raw_channel(mock_conn)
+        boom = RuntimeError('scheduling broker-close hook failed')
+        scheduled = []
+
+        def schedule(cb):
+            scheduled.append(cb)
+            if len(scheduled) == 1:
+                cb()
+            else:
+                raise boom
+
+        mock_ioloop.add_callback_threadsafe.side_effect = schedule
+        created, patcher = self._capture_channels()
+        with patcher, self.assertRaises(RuntimeError) as ctx:
+            conn.channel()
+
+        self.assertIs(ctx.exception, boom)
+        self.assertEqual(conn._channels, [])
+        self.assertEqual(len(created), 1)
+        self.assertTrue(created[0]._pool_shutdown)
+        self.assertTrue(created[0]._consumer_work_pool._shutdown)
+        self.assertEqual(conn._blocking_waiters, [])
+        self.assertEqual(len(scheduled), 2)
+        raw_ch.add_on_close_callback.assert_not_called()
+
+    def test_channel_keyboard_interrupt_after_append_drops_wrapper(self):
+        conn, mock_conn, mock_ioloop = self._make_exited_connection()
+        self._open_raw_channel(mock_conn)
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+
+        backing = []
+        channels = MagicMock(wraps=backing)
+
+        def interrupt_append(item):
+            backing.append(item)
+            raise KeyboardInterrupt
+
+        channels.append.side_effect = interrupt_append
+        conn._channels = channels
+        created, patcher = self._capture_channels()
+        with patcher, self.assertRaises(KeyboardInterrupt):
+            conn.channel()
+
+        self.assertEqual(backing, [])
+        self.assertEqual(len(created), 1)
+        self.assertTrue(created[0]._pool_shutdown)
+        self.assertTrue(created[0]._consumer_work_pool._shutdown)
+        self.assertEqual(conn._blocking_waiters, [])
+        channels.append.assert_called_once()
+        channels.remove.assert_called_once_with(created[0])
+        mock_ioloop.add_callback_threadsafe.assert_called_once()
+
+    def test_channel_success_still_tracks_wrapper_and_registers_hook(self):
+        conn, mock_conn, mock_ioloop = self._make_exited_connection()
+        raw_ch = self._open_raw_channel(mock_conn)
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+
+        ch = conn.channel()
+
+        self.assertIsInstance(ch, Channel)
+        self.assertEqual(conn._channels, [ch])
+        self.assertEqual(conn._blocking_waiters, [])
+        expected_callback = ch._on_broker_close
+        raw_ch.add_on_close_callback.assert_called_once_with(expected_callback)
+
+    def test_blocking_rpc_success_still_releases_close_callback(self):
+        ch, raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        reply = MagicMock()
+
+        def fake_declare(*args, **kwargs):
+            kwargs['callback'](reply)
+
+        raw_ch.queue_declare.side_effect = fake_declare
+        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+
+        self.assertIs(ch.queue_declare(queue='q'), reply)
+        self.assertEqual(wrapper._blocking_waiters, [])
+        raw_ch.add_on_close_callback.assert_called_once()
+        raw_ch.remove_on_close_callback.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

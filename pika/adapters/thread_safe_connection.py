@@ -1152,15 +1152,17 @@ class Channel:
                             'on_sent hook raised after %s completed',
                             method_name)
 
-        self._wrapper._schedule_unchecked(_invoke)
-
+        scheduled = False
         try:
+            self._wrapper._schedule_unchecked(_invoke)
+            scheduled = True
             if not ready.wait(timeout=timeout):
                 raise TimeoutError(
                     f'{method_name} timed out after {timeout} seconds')
         finally:
             self._unregister_waiter(ready, error)
-            self._release_close_callback(_on_chan_close)
+            if scheduled:
+                self._release_close_callback(_on_chan_close)
 
         if error[0] is not None:
             raise _reraisable(error[0], self._wrapper._closed_reason,
@@ -2624,9 +2626,8 @@ class Connection:
                     error[0] = exc
                     ready.set()
 
-        self._connection.ioloop.add_callback_threadsafe(_open)
-
         try:
+            self._connection.ioloop.add_callback_threadsafe(_open)
             if not ready.wait(timeout=timeout):
                 raise TimeoutError(
                     f'channel open timed out after {timeout} seconds')
@@ -2645,23 +2646,36 @@ class Connection:
         # after _on_open fired but before we woke up.  Without this check,
         # _shutdown_all_consumer_pools() would have already run and the
         # newly-constructed channel's consumer pool would never be reached.
-        with self._channel_waiters_lock:
-            reason = self._closed_reason
-            if reason is not None:
-                raise _with_close_traceback(reason, self._closed_reason_tb)
-            ch = Channel(result[0],
-                         self,
-                         work_queue_maxsize=self._work_queue_maxsize,
-                         work_queue_put_timeout=self._work_queue_put_timeout)
-            self._channels.append(ch)
         # Register the broker-close hook on the IOLoop thread, where the raw
         # channel's callback stack is safe to mutate.  A broker close arriving
         # in the brief gap before this runs simply falls back to the
         # connection-shutdown sweep, which still drops the channel from
         # tracking.
-        self._schedule_unchecked(
-            lambda: ch._channel.add_on_close_callback(ch._on_broker_close))
-        return ch
+        created: list[Channel] = []
+        try:
+            with self._channel_waiters_lock:
+                reason = self._closed_reason
+                if reason is not None:
+                    raise _with_close_traceback(reason, self._closed_reason_tb)
+                ch = Channel(
+                    result[0],
+                    self,
+                    work_queue_maxsize=self._work_queue_maxsize,
+                    work_queue_put_timeout=self._work_queue_put_timeout,
+                )
+                created.append(ch)
+                self._channels.append(ch)
+
+            def _register_close_hook() -> None:
+                ch._channel.add_on_close_callback(ch._on_broker_close)
+
+            self._schedule_unchecked(_register_close_hook)
+        except BaseException:
+            for abandoned in created:
+                if abandoned._claim_pool_shutdown():
+                    abandoned._consumer_work_pool.shutdown(wait=False)
+            raise
+        return created[0]
 
     def close(self, timeout: float | None = 10) -> None:
         """
