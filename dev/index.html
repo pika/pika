@@ -2468,9 +2468,12 @@
 </span><span id="__span-6-12">    <span class="c1"># Don't recover on channel errors</span>
 </span><span id="__span-6-13">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">AMQPChannelError</span><span class="p">:</span>
 </span><span id="__span-6-14">        <span class="k">break</span>
-</span><span id="__span-6-15">    <span class="c1"># Recover on all other connection errors</span>
-</span><span id="__span-6-16">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">AMQPConnectionError</span><span class="p">:</span>
-</span><span id="__span-6-17">        <span class="k">continue</span>
+</span><span id="__span-6-15">    <span class="c1"># Don't recover when channel_max is reached; the connection is still open</span>
+</span><span id="__span-6-16">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">NoFreeChannels</span><span class="p">:</span>
+</span><span id="__span-6-17">        <span class="k">break</span>
+</span><span id="__span-6-18">    <span class="c1"># Recover on all other connection errors</span>
+</span><span id="__span-6-19">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">AMQPConnectionError</span><span class="p">:</span>
+</span><span id="__span-6-20">        <span class="k">continue</span>
 </span></code></pre></div>
 <p>A variant that recovers across several nodes is in <a href="https://github.com/pika/pika/blob/main/examples/blocking_consume_recover_multiple_hosts.py"><code>examples/blocking_consume_recover_multiple_hosts.py</code></a>.</p>
 <p>Generic operation retry libraries such as <a href="https://github.com/invl/retry">retry</a> can be used. Decorators make it possible to configure some additional recovery behaviours, like delays between retries and limiting the number of retries:</p>
@@ -2481,17 +2484,22 @@
 </span><span id="__span-7-5"><span class="nd">@retry</span><span class="p">(</span><span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">AMQPConnectionError</span><span class="p">,</span> <span class="n">delay</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">jitter</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
 </span><span id="__span-7-6"><span class="k">def</span><span class="w"> </span><span class="nf">consume</span><span class="p">():</span>
 </span><span id="__span-7-7">    <span class="n">connection</span> <span class="o">=</span> <span class="n">pika</span><span class="o">.</span><span class="n">BlockingConnection</span><span class="p">()</span>
-</span><span id="__span-7-8">    <span class="n">channel</span> <span class="o">=</span> <span class="n">connection</span><span class="o">.</span><span class="n">channel</span><span class="p">()</span>
-</span><span id="__span-7-9">    <span class="n">channel</span><span class="o">.</span><span class="n">basic_consume</span><span class="p">(</span><span class="s1">'test'</span><span class="p">,</span> <span class="n">on_message_callback</span><span class="p">)</span>
-</span><span id="__span-7-10">
-</span><span id="__span-7-11">    <span class="k">try</span><span class="p">:</span>
-</span><span id="__span-7-12">        <span class="n">channel</span><span class="o">.</span><span class="n">start_consuming</span><span class="p">()</span>
-</span><span id="__span-7-13">    <span class="c1"># Don't recover connections closed by server</span>
-</span><span id="__span-7-14">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">ConnectionClosedByBroker</span><span class="p">:</span>
-</span><span id="__span-7-15">        <span class="k">pass</span>
-</span><span id="__span-7-16">
-</span><span id="__span-7-17">
-</span><span id="__span-7-18"><span class="n">consume</span><span class="p">()</span>
+</span><span id="__span-7-8">    <span class="k">try</span><span class="p">:</span>
+</span><span id="__span-7-9">        <span class="n">channel</span> <span class="o">=</span> <span class="n">connection</span><span class="o">.</span><span class="n">channel</span><span class="p">()</span>
+</span><span id="__span-7-10">    <span class="c1"># NoFreeChannels is an AMQPConnectionError, but reconnecting will not help</span>
+</span><span id="__span-7-11">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">NoFreeChannels</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+</span><span id="__span-7-12">        <span class="n">connection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span><span id="__span-7-13">        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s1">'channel_max reached'</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+</span><span id="__span-7-14">    <span class="n">channel</span><span class="o">.</span><span class="n">basic_consume</span><span class="p">(</span><span class="s1">'test'</span><span class="p">,</span> <span class="n">on_message_callback</span><span class="p">)</span>
+</span><span id="__span-7-15">
+</span><span id="__span-7-16">    <span class="k">try</span><span class="p">:</span>
+</span><span id="__span-7-17">        <span class="n">channel</span><span class="o">.</span><span class="n">start_consuming</span><span class="p">()</span>
+</span><span id="__span-7-18">    <span class="c1"># Don't recover connections closed by server</span>
+</span><span id="__span-7-19">    <span class="k">except</span> <span class="n">pika</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">ConnectionClosedByBroker</span><span class="p">:</span>
+</span><span id="__span-7-20">        <span class="k">pass</span>
+</span><span id="__span-7-21">
+</span><span id="__span-7-22">
+</span><span id="__span-7-23"><span class="n">consume</span><span class="p">()</span>
 </span></code></pre></div>
 <p>The same decorator applied across several nodes is in <a href="https://github.com/pika/pika/blob/main/examples/blocking_consume_recover_multiple_hosts_retry.py"><code>examples/blocking_consume_recover_multiple_hosts_retry.py</code></a>.</p>
 <p>For asynchronous adapters, use <code>on_close_callback</code> to react to connection failure events. This callback can be used to clean up and recover the connection.</p>
