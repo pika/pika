@@ -136,7 +136,7 @@ class DataTests(unittest.TestCase):
     ])
 
     def test_decode_bytes(self):
-        input = (b'\x00\x00\x00\x01'
+        input = (b'\x00\x00\x00\x11'
                  b'\x05bytesx\x00\x00\x00\x06foobar')
         result = data.decode_table(input, 0)
         self.assertEqual(result, ({'bytes': b'foobar'}, 21))
@@ -144,7 +144,7 @@ class DataTests(unittest.TestCase):
     # b'\x08shortints\x04\xd2'
     # ('shortint', 1234),
     def test_decode_shortint(self):
-        input = (b'\x00\x00\x00\x01'
+        input = (b'\x00\x00\x00\x0c'
                  b'\x08shortints\x04\xd2')
         result = data.decode_table(input, 0)
         self.assertEqual(result, ({'shortint': 1234}, 16))
@@ -305,6 +305,30 @@ class DataTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, 'short string.*not int'):
             data.encode_table([], {1: 'a'})
 
+    def test_lone_surrogate_string_raises_unencodable_string_error(self):
+        # A lone surrogate has no UTF-8 encoding; it must surface as an
+        # AMQPError, not a bare UnicodeEncodeError, as a value or a key.
+        for encode in (
+                lambda: data.encode_value([], '\ud800'),
+                lambda: data.encode_table([], {'k': '\ud800'}),
+                lambda: data.encode_table([], {'\ud800': 1}),
+                lambda: data.encode_short_string([], '\ud800'),
+        ):
+            with self.assertRaises(exceptions.UnencodableStringError) as raised:
+                encode()
+            self.assertIsInstance(raised.exception, exceptions.AMQPError)
+            # The error text itself must be encodable, so logging it is safe.
+            str(raised.exception).encode('utf-8')
+
+    def test_received_timestamp_at_or_above_2_to_63_cannot_be_resent(self):
+        # Such a 'T' decodes to a plain int (see decode_value); resending it
+        # raises the documented UnencodableLongError, since no field-table
+        # integer type holds it.
+        value, _ = data.decode_value(b'T' + struct.pack('>Q', 2**63), 0)
+        self.assertEqual(value, 2**63)
+        self.assertRaises(exceptions.UnencodableLongError, data.encode_value,
+                          [], value)
+
     def test_encode_raises(self):
         self.assertRaises(exceptions.UnsupportedAMQPFieldException,
                           data.encode_table, [], {'foo': {1, 2, 3}})
@@ -441,6 +465,14 @@ class DataTests(unittest.TestCase):
         value = decimal.Decimal('0.' + '0' * 300 + '1')
         self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
                           [], value)
+
+    def test_encode_decimal_keeps_the_scale_it_carries(self):
+        value = decimal.Decimal('1.0000000000')
+        self.assertRaises(exceptions.UnencodableDecimalError, data.encode_value,
+                          [], value)
+        pieces = []
+        data.encode_value(pieces, value.normalize())
+        self.assertEqual(b''.join(pieces), b'D\x00\x00\x00\x00\x01')
 
     def test_encode_decimal_mantissa_out_of_range(self):
         value = decimal.Decimal('99999999999999999999.99')
@@ -717,6 +749,29 @@ class DataTests(unittest.TestCase):
             self.assertEqual(offset, 15)
             decoded[seconds] = result['k']
         self.assertEqual(decoded, {seconds: seconds for seconds in values})
+
+    def test_decode_table_rejects_a_value_past_the_declared_length(self):
+        # The entry starts inside the declared 1-byte table but ends past it;
+        # decoding it would read bytes that belong to whatever follows (#1939).
+        encoded = b'\x00\x00\x00\x01\x08shortints\x04\xd2'
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'past the declared table length'):
+            data.decode_table(encoded, 0)
+
+    def test_decode_array_rejects_a_value_past_the_declared_length(self):
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'past the declared array length'):
+            data.decode_value(b'A\x00\x00\x00\x01s\x04\xd2', 0)
+
+    def test_decode_table_rejects_a_nested_table_past_its_length(self):
+        # The outer table is sized for the inner entry as written, so only
+        # the inner table's declared length is overrun.
+        inner = b'F\x00\x00\x00\x01\x08shortints\x04\xd2'
+        body = b'\x01k' + inner
+        encoded = struct.pack('>I', len(body)) + body
+        with self.assertRaisesRegex(exceptions.InvalidFrameError,
+                                    'past the declared table length'):
+            data.decode_table(encoded, 0)
 
     def test_decode_table_decodes_nesting_at_the_limit(self):
         for kinds in ('F', 'A', 'FA', 'AF'):

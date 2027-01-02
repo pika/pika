@@ -182,6 +182,12 @@ class BlockingChannelTests(unittest.TestCase):
         self.channel_impl_mock.close.assert_called_with(
             reply_code=0, reply_text='Normal shutdown')
 
+    def test_consume_refuses_a_nan_inactivity_timeout_before_consuming(self):
+        with self.assertRaisesRegex(ValueError, 'NaN'):
+            next(self.obj.consume('q', inactivity_timeout=float('nan')))
+        self.channel_impl_mock.basic_consume.assert_not_called()
+        self.assertIsNone(self.obj._queue_consumer_generator)
+
     def test_consumer_tags_property(self):
         with mock.patch.object(self.obj._impl, '_generate_consumer_tag'):
             self.assertEqual(0, len(self.obj.consumer_tags))
