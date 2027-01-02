@@ -70,6 +70,7 @@ class ConnectionTests(unittest.TestCase):
         self.channel.is_open = True
         self.channel.is_closing = False
         self.channel.is_closed = False
+        self.channel._close_ok_sent = False
         self.connection._channels[self.channel.channel_number] = self.channel
 
     def tearDown(self):
@@ -229,16 +230,62 @@ class ConnectionTests(unittest.TestCase):
         send_method.assert_called_with(
             0, spec.Connection.UpdateSecret(new_secret, reason))
 
+    def _receive_update_secret_ok(self):
+        """Process one Connection.UpdateSecretOk and return its frame."""
+        method_frame = frame.Method(0, spec.Connection.UpdateSecretOk())
+        self.connection._process_frame(method_frame)
+        return method_frame
+
     @mock.patch('pika.connection.Connection._send_method')
-    def test_update_secret_adds_callback_on_update_secret_ok(self, send_method):
-        """Make sure the on update secret ok callback is added."""
+    def test_update_secret_ok_goes_to_the_oldest_unanswered_call(
+            self, _send_method):
         self.connection.connection_state = self.connection.CONNECTION_OPEN
-        self.connection.callbacks = mock.Mock(spec=self.connection.callbacks)
-        new_secret = mock.Mock()
-        reason = mock.Mock()
-        self.connection.update_secret(new_secret, reason, dummy_callback)
-        self.connection.callbacks.add.assert_called_once_with(
-            0, spec.Connection.UpdateSecretOk, dummy_callback)
+        first, second = mock.Mock(), mock.Mock()
+        self.connection.update_secret('first', 'reason', first)
+        self.connection.update_secret('second', 'reason', second)
+
+        first_ok = self._receive_update_secret_ok()
+        first.assert_called_once_with(first_ok)
+        second.assert_not_called()
+        second_ok = self._receive_update_secret_ok()
+        first.assert_called_once_with(first_ok)
+        second.assert_called_once_with(second_ok)
+
+    @mock.patch('pika.connection.Connection._send_method')
+    def test_update_secret_without_callback_consumes_its_own_reply(
+            self, _send_method):
+        self.connection.connection_state = self.connection.CONNECTION_OPEN
+        callback = mock.Mock()
+        self.connection.update_secret('first', 'reason')
+        self.connection.update_secret('second', 'reason', callback)
+
+        self._receive_update_secret_ok()
+        callback.assert_not_called()
+        second_ok = self._receive_update_secret_ok()
+        callback.assert_called_once_with(second_ok)
+
+    def test_update_secret_that_fails_to_send_leaves_no_callback(self):
+        self.connection.connection_state = self.connection.CONNECTION_OPEN
+        unsent, sent = mock.Mock(), mock.Mock()
+        with self.assertRaises(AssertionError):
+            self.connection.update_secret(1, 'reason', unsent)
+
+        with mock.patch.object(self.connection, '_send_method'):
+            self.connection.update_secret('secret', 'reason', sent)
+        ok = self._receive_update_secret_ok()
+        unsent.assert_not_called()
+        sent.assert_called_once_with(ok)
+
+    def test_update_secret_pending_at_connection_loss_is_dropped(self):
+        self.connection.connection_state = self.connection.CONNECTION_OPEN
+        callback = mock.Mock()
+        with mock.patch.object(self.connection, '_send_method'):
+            self.connection.update_secret('secret', 'reason', callback)
+
+        self.connection._on_stream_terminated(
+            exceptions.StreamLostError('lost'))
+        self._receive_update_secret_ok()
+        callback.assert_not_called()
 
     @mock.patch('logging.Logger.critical')
     def test_deliver_frame_to_channel_with_frame_for_unknown_channel(
@@ -654,6 +701,22 @@ class ConnectionTests(unittest.TestCase):
                     conn_exc = self._stream_lost_before_open(state, cause)
                     self.assertIs(type(conn_exc), expected)
 
+    def test_a_tls_alert_before_open_is_not_reported_as_a_guess(self):
+        # The messages Python 3.14 and 3.7 give the alerts a TLS 1.3 broker sends after the
+        # handshake when it refuses a client certificate; 3.7 leaves `reason` None for the first.
+        for message in (
+                '[SSL: TLSV13_ALERT_CERTIFICATE_REQUIRED] tlsv13 alert certificate required',
+                '[SSL] tlsv13 alert certificate required',
+                '[SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca'):
+            cause = ssl.SSLError(1, message)
+            for state in (self.connection.CONNECTION_PROTOCOL,
+                          self.connection.CONNECTION_START,
+                          self.connection.CONNECTION_TUNE):
+                with self.subTest(message=message, state=state):
+                    conn_exc = self._stream_lost_before_open(state, cause)
+                    self.assertIs(type(conn_exc), exceptions.StreamLostError)
+                    self.assertIs(conn_exc.__cause__, cause)
+
     def test_a_broker_close_before_open_is_still_reported_as_a_guess(self):
         for state, reply_code, expected in (
             (self.connection.CONNECTION_START, 403,
@@ -709,8 +772,8 @@ class ConnectionTests(unittest.TestCase):
         self.connection.params.channel_max = 1
         self.connection._create_channel = mock.Mock()
         for number in (None, 0, 2):
-            with self.subTest(number=number), self.assertRaises(
-                    exceptions.NoFreeChannels):
+            with self.subTest(number=number), self.assertRaisesRegex(
+                    exceptions.NoFreeChannels, '1 of channel_max 1 are in use'):
                 self.connection.channel(number)
         self.connection._create_channel.assert_not_called()
         self.assertEqual(list(self.connection._channels), [1])
@@ -737,7 +800,8 @@ class ConnectionTests(unittest.TestCase):
         }
         self.assertEqual(self.connection._next_channel_number(), 2)
         self.connection._channels[2] = closed_channel
-        with self.assertRaises(exceptions.NoFreeChannels):
+        with self.assertRaisesRegex(exceptions.NoFreeChannels,
+                                    'has not finished closing'):
             self.connection._next_channel_number()
 
     def test_channel_reuses_closed_number_at_negotiated_channel_max(self):

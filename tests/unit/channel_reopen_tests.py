@@ -148,6 +148,27 @@ class ChannelReopenTests(unittest.TestCase):
                 self.connection.channel(number)
         self.assertEqual(list(self.connection._channels), [5])
 
+    def test_crossing_close_frees_the_slot_but_not_the_number(self):
+        self.connection.params.channel_max = 1
+        self.channel.close()
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        self.assertTrue(self.channel.is_closing)
+        with self.assertRaisesRegex(ValueError, 'already in use'):
+            self.connection.channel(5)
+        self.assertEqual(self.connection.channel(6).channel_number, 6)
+        self.assertEqual(list(self.connection._channels), [5, 6])
+
+    def test_crossing_close_holds_its_number_from_automatic_allocation(self):
+        self.connection.params.channel_max = 5
+        for number in range(1, 5):
+            self.connection.channel(number)
+        self.channel.close()
+        self.receive(spec.Channel.Close(404, 'missing queue'))
+        with self.assertRaises(exceptions.NoFreeChannels):
+            self.connection.channel()
+        self.receive(spec.Channel.CloseOk())
+        self.assertEqual(self.connection.channel().channel_number, 5)
+
     def test_close_callback_cannot_open_two_channels_at_channel_max(self):
         self.connection.params.channel_max = 1
         results = []
