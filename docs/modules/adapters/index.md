@@ -101,6 +101,9 @@ while True:
     # Don't recover on channel errors
     except pika.exceptions.AMQPChannelError:
         break
+    # Don't recover when channel_max is reached; the connection is still open
+    except pika.exceptions.NoFreeChannels:
+        break
     # Recover on all other connection errors
     except pika.exceptions.AMQPConnectionError:
         continue
@@ -119,7 +122,12 @@ from retry import retry
 @retry(pika.exceptions.AMQPConnectionError, delay=5, jitter=(1, 3))
 def consume():
     connection = pika.BlockingConnection()
-    channel = connection.channel()
+    try:
+        channel = connection.channel()
+    # NoFreeChannels is an AMQPConnectionError, but reconnecting will not help
+    except pika.exceptions.NoFreeChannels as exc:
+        connection.close()
+        raise RuntimeError('channel_max reached') from exc
     channel.basic_consume('test', on_message_callback)
 
     try:

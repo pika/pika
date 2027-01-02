@@ -1,3 +1,6 @@
+flags:
+  macos:
+    carryforward: true
 coverage:
   status:
     patch:

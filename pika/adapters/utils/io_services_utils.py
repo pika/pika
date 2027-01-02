@@ -694,6 +694,9 @@ class _AsyncTransportBase(AbstractStreamTransport):
     # Max per consume call to prevent event starvation
     _MAX_CONSUME_BYTES = 1024 * 100
 
+    # Max per produce call to prevent event starvation, checked between sends
+    _MAX_PRODUCE_BYTES = 1024 * 100
+
     # Write flow control (#1859): four times Netty's defaults, since a Python publisher pays more
     # to wait and wake; docs/internal/thread-safe-connection.md has the measurements.
     _WRITE_HIGH_WATER_BYTES = 256 * 1024
@@ -831,18 +834,21 @@ class _AsyncTransportBase(AbstractStreamTransport):
         """
         Utility method for use by subclasses to emit data from tx_buffers.
 
-        This method sends chunks from `tx_buffers` until all chunks are exhausted or sending is
-        interrupted by an exception. Maintains integrity of `self.tx_buffers`.
+        This method sends chunks from `tx_buffers` until all chunks are exhausted, at least
+        `self._MAX_PRODUCE_BYTES` have been sent, or sending is interrupted by an exception.
+        Maintains integrity of `self.tx_buffers`.
 
         :raises: whatever the corresponding `sock.send()` raises
         """
         assert self._sock is not None
 
         limit = self._coalesce_limit()
-        while self._tx_buffers:
+        bytes_produced = 0
+        while self._tx_buffers and bytes_produced < self._MAX_PRODUCE_BYTES:
             if not self._tx_buffer_pinned:
                 self._coalesce_tx_buffers(limit)
             num_bytes_sent = self._sock.send(self._tx_buffers[0])
+            bytes_produced += num_bytes_sent
             self._tx_buffer_pinned = False
             chunk = self._tx_buffers.popleft()
             if num_bytes_sent < len(chunk):
@@ -1330,8 +1336,9 @@ class _AsyncSSLTransport(_AsyncTransportBase):
     @override
     def _produce(self) -> None:
         """
-        [override] Emit data from tx_buffers all chunks are exhausted or sending is interrupted by
-        an exception (typically ssl.SSLError with SSL_ERROR_WANT_READ/WRITE).
+        [override] Emit data from tx_buffers until all chunks are exhausted, the per-event byte
+        budget is reached, or sending is interrupted by an exception (typically ssl.SSLError with
+        SSL_ERROR_WANT_READ/WRITE).
 
         Update consumer/producer registration.
 
@@ -1358,11 +1365,9 @@ class _AsyncSSLTransport(_AsyncTransportBase):
             else:
                 raise  # the readable or writable handler logs and aborts
         else:
-            # No exception, so everything must have been written to the socket
-            assert not self._tx_buffers, (
-                ('_AsyncSSLTransport._produce(): no exception from parent '
-                 'class, but data remains in _tx_buffers.'),
-                len(self._tx_buffers))
+            if self._tx_buffers:
+                # The byte budget ran out; resume on the next writability.
+                next_produce_on_writable = True
 
         # Update producer registration
         if self._tx_buffers:

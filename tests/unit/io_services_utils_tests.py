@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import pika.frame
+from pika.adapters import asyncio_connection
 from pika.adapters.utils import io_services_utils, nbio_interface
 
 
@@ -445,6 +446,174 @@ class TransportWriteBatchTests(unittest.TestCase):
                 self.assertEqual(transport.get_write_buffer_size(), 0)
 
 
+class WriteTurnTests(unittest.TestCase):
+    """A write turn stops at its byte budget and leaves the rest for the next."""
+
+    BUDGET = io_services_utils._AsyncTransportBase._MAX_PRODUCE_BYTES
+    # Distinct chunks, so a reordered or repeated one changes the stream.
+    CHUNKS = tuple(bytes([i]) * 16384 for i in range(32))
+
+    def test_a_timer_and_a_read_run_before_the_write_backlog_drains(self):
+        local, peer = socket.socketpair()
+        local.setblocking(False)
+        self.addCleanup(local.close)
+        self.addCleanup(peer.close)
+        loop = asyncio.SelectorEventLoop()
+        self.addCleanup(loop.close)
+        # A real descriptor, so the loop polls it, with a `send` that never blocks.
+        sock = mock.Mock(spec=socket.socket)
+        sock.fileno.return_value = local.fileno()
+        sock.recv.side_effect = local.recv
+        sock.getsockopt.return_value = 2626560
+        sent = bytearray()
+        unsent_at = {}
+        done = loop.create_future()
+        backlog = b''.join(self.CHUNKS)
+
+        def record(event):
+            unsent_at[event] = transport.get_write_buffer_size()
+            finish_when_all_have_run()
+
+        def finish_when_all_have_run():
+            if len(sent) == len(backlog) and len(unsent_at) == 2:
+                done.set_result(None)
+
+        def send(data):
+            if not sent:
+                loop.call_later(0, record, 'timer')
+                peer.send(b'frame')
+            sent.extend(data)
+            if len(sent) == len(backlog):
+                loop.call_soon(finish_when_all_have_run)
+            return len(data)
+
+        sock.send.side_effect = send
+        protocol = mock.Mock()
+        protocol.data_received.side_effect = lambda _data: record('read')
+        transport = io_services_utils._AsyncPlaintextTransport(
+            sock, protocol, asyncio_connection._AsyncioIOServicesAdapter(loop))
+        for chunk in self.CHUNKS:
+            transport.write(chunk)
+
+        loop.run_until_complete(asyncio.wait_for(done, timeout=5))
+
+        self.assertGreater(unsent_at['timer'], 0)
+        self.assertGreater(unsent_at['read'], 0)
+        self.assertEqual(bytes(sent), backlog)
+
+    def make_transport(self, transport_class, spec):
+        """Make a transport whose `nbio` records what is watched in `readers` and `writers`."""
+        self.sock = mock.Mock(spec=spec)
+        self.sock.getsockopt.return_value = 2626560
+        self.sent = bytearray()
+        self.protocol = mock.Mock()
+        self.readers, self.writers = {}, {}
+        nbio = mock.Mock()
+        nbio.set_reader.side_effect = self.readers.__setitem__
+        nbio.set_writer.side_effect = self.writers.__setitem__
+        nbio.remove_reader.side_effect = lambda fd: self.readers.pop(fd, None)
+        nbio.remove_writer.side_effect = lambda fd: self.writers.pop(fd, None)
+        return transport_class(self.sock, self.protocol, nbio)
+
+    def accept(self, data, limit=None):
+        """Stand in for `send`, taking up to `limit` bytes."""
+        count = len(data) if limit is None else min(limit, len(data))
+        self.sent.extend(data[:count])
+        return count
+
+    def dispatch(self, watched):
+        """Call the callback the loop would, as though the socket were ready."""
+        callback, = watched.values()
+        callback()
+
+    def assert_drains_in_order(self, transport, expected):
+        while self.writers:
+            before = len(self.sent)
+            self.dispatch(self.writers)
+            self.assertGreater(len(self.sent), before)
+        self.assertEqual(transport.get_write_buffer_size(), 0)
+        self.assertEqual(bytes(self.sent), expected)
+        self.protocol.connection_lost.assert_not_called()
+
+    def test_partial_sends_are_budgeted_by_the_bytes_the_socket_took(self):
+        # Does not divide the budget or a chunk, so a turn ends mid-chunk.
+        limit = 7000
+        for transport_class, spec in (
+            (io_services_utils._AsyncPlaintextTransport, socket.socket),
+            (io_services_utils._AsyncSSLTransport, ssl.SSLSocket)):
+            with self.subTest(transport=transport_class.__name__):
+                transport = self.make_transport(transport_class, spec)
+                self.sock.send.side_effect = (
+                    lambda data: self.accept(data, limit))
+                for chunk in self.CHUNKS:
+                    transport.write(chunk)
+
+                self.dispatch(self.writers)
+
+                self.assertGreaterEqual(len(self.sent), self.BUDGET)
+                self.assertLess(len(self.sent), self.BUDGET + limit)
+                self.assert_drains_in_order(transport, b''.join(self.CHUNKS))
+
+    def test_tls_resumes_on_writability_after_the_budget(self):
+        transport = self.make_transport(io_services_utils._AsyncSSLTransport,
+                                        ssl.SSLSocket)
+        self.sock.send.side_effect = self.accept
+        for chunk in self.CHUNKS:
+            transport.write(chunk)
+
+        self.dispatch(self.writers)
+
+        self.assertGreater(transport.get_write_buffer_size(), 0)
+        transport.write(b'written between turns')
+        self.assert_drains_in_order(
+            transport, b''.join(self.CHUNKS) + b'written between turns')
+
+    def test_tls_budgeted_turn_after_a_blocked_send(self):
+        for want in (ssl.SSL_ERROR_WANT_READ, ssl.SSL_ERROR_WANT_WRITE):
+            with self.subTest(want=want):
+                transport = self.make_transport(
+                    io_services_utils._AsyncSSLTransport, ssl.SSLSocket)
+                self.sock.send.side_effect = ssl.SSLError(want, 'blocked')
+                self.sock.recv.side_effect = [
+                    b'frame',
+                    ssl.SSLError(ssl.SSL_ERROR_WANT_READ, 'no more')
+                ]
+                for chunk in self.CHUNKS:
+                    transport.write(chunk)
+                self.dispatch(self.writers)
+                self.sock.send.side_effect = self.accept
+
+                # A send that wants a read is retried by the readable callback.
+                self.dispatch(self.readers if want ==
+                              ssl.SSL_ERROR_WANT_READ else self.writers)
+
+                self.assertGreater(transport.get_write_buffer_size(), 0)
+                self.dispatch(self.readers)
+                self.protocol.data_received.assert_called_once_with(b'frame')
+                self.assert_drains_in_order(transport, b''.join(self.CHUNKS))
+
+    def test_tls_backlog_resumes_after_a_read_that_wants_a_write(self):
+        transport = self.make_transport(io_services_utils._AsyncSSLTransport,
+                                        ssl.SSLSocket)
+        self.sock.send.side_effect = self.accept
+        self.sock.recv.side_effect = [
+            ssl.SSLError(ssl.SSL_ERROR_WANT_WRITE, 'blocked'), b'frame',
+            ssl.SSLError(ssl.SSL_ERROR_WANT_READ, 'no more')
+        ]
+        for chunk in self.CHUNKS:
+            transport.write(chunk)
+        self.dispatch(self.writers)
+        self.assertGreater(transport.get_write_buffer_size(), 0)
+
+        self.dispatch(self.readers)
+        self.assertFalse(self.readers)
+        self.dispatch(self.writers)
+
+        self.protocol.data_received.assert_called_once_with(b'frame')
+        self.assertTrue(self.readers)
+        self.assert_drains_in_order(transport, b''.join(self.CHUNKS))
+
+
 class WriteFlowControlTests(unittest.TestCase):
     """The transport pauses and resumes writing at its watermarks (#1859)."""
 
@@ -480,6 +649,7 @@ class WriteFlowControlTests(unittest.TestCase):
             backlog - self.LOW - 1, 1,
             BlockingIOError(errno.EAGAIN, 'full')
         ]
+        transport._produce()  # the first send spends the turn's byte budget
         with self.assertRaises(BlockingIOError):
             transport._produce()
         self.protocol.resume_writing.assert_called_once_with()
@@ -488,12 +658,8 @@ class WriteFlowControlTests(unittest.TestCase):
     def test_resume_writing_is_not_called_above_the_low_water_mark(self):
         transport = self.make_transport()
         transport.write(b'x' * (self.HIGH + 1))
-        self.sock.send.side_effect = [
-            self.HIGH - self.LOW,
-            BlockingIOError(errno.EAGAIN, 'full')
-        ]
-        with self.assertRaises(BlockingIOError):
-            transport._produce()
+        self.sock.send.side_effect = [self.HIGH - self.LOW]
+        transport._produce()
         self.assertEqual(transport.get_write_buffer_size(), self.LOW + 1)
         self.protocol.resume_writing.assert_not_called()
 

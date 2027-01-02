@@ -160,7 +160,8 @@ class AMQPConnector:
         # Overall TCP/[SSL]/AMQP timeout
         self._stack_timeout_ref: nbio_interface.AbstractTimerReference | None = None
         # Current task
-        self._task_ref: nbio_interface.AbstractIOReference | None = None
+        self._task_ref: (nbio_interface.AbstractTimerReference |
+                         nbio_interface.AbstractIOReference | None) = None
         self._sock: socket.socket | None = None
         self._amqp_conn: pika.connection.Connection | None = None
 
@@ -197,7 +198,13 @@ class AMQPConnector:
 
         # Create socket and initiate TCP/IP connection
         self._state = self._STATE_TCP
-        self._sock = socket.socket(*self._addr_record[:3])
+        try:
+            self._sock = socket.socket(*self._addr_record[:3])
+        except OSError as error:
+            # Report from the I/O loop, and as a task so that `abort()` can cancel it.
+            self._task_ref = self._nbio.call_later(
+                0, functools.partial(self._on_tcp_connection_done, error))
+            return
         self._sock.setsockopt(pika._utils.SOL_TCP, socket.TCP_NODELAY, 1)
         pika.tcp_socket_opts.set_sock_opts(self._conn_params.tcp_options,
                                            self._sock)
@@ -406,7 +413,6 @@ class AMQPConnector:
         assert self._conn_params is not None
         assert self._nbio is not None
         assert self._conn_factory is not None
-        assert self._sock is not None
 
         self._task_ref = None
         if self._tcp_timeout_ref is not None:
@@ -421,6 +427,8 @@ class AMQPConnector:
                                                 host=self._conn_params.host,
                                                 port=self._conn_params.port))
             return
+
+        assert self._sock is not None
 
         # We succeeded in making a TCP/IP connection to the server
         _LOG.debug('TCP connection to broker established: %r.', self._sock)

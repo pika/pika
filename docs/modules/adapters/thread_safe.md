@@ -34,6 +34,8 @@ for i in range(5):
 conn.close()
 ```
 
+Each blocking method takes a `timeout` in seconds, or `None` to wait without a limit; a timeout longer than `threading.TIMEOUT_MAX`, such as infinity, also means no limit. A NaN timeout raises `ValueError` before the call sends anything, except in `close` and `abort`, which close anyway and treat it as a negative timeout: `Channel.close`, and `Connection.close` from an application thread, give it only the close handshake's one-second floor; `Connection.close` from a pool worker force-stops the IOLoop at once; and from the IOLoop thread the timeout is not used.
+
 ## Consumer threading model
 
 The `on_message_callback` registered with `basic_consume` is dispatched on a per-channel worker thread. This means:
