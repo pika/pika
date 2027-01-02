@@ -2,10 +2,14 @@
 
 import asyncio
 import contextlib
+import os
+import signal
 import socket
+import sys
 import threading
 import time
 import traceback
+import types
 import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
@@ -19,6 +23,7 @@ from pika.adapters.thread_safe_connection import (
     Connection,
     _BoundedWorkPool,
     _GateState,
+    _interrupts_pika,
     _pool_owner_gate,
     _PublishGate,
     _reraisable,
@@ -5889,6 +5894,165 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             conn.channel(timeout=0.5)
         self.assertIs(ctx.exception, boom)
+
+
+class InterruptsPikaTests(unittest.TestCase):
+
+    def test_only_a_frame_of_this_adapter_below_the_caller_counts(self):
+        # A SelectConnection callback on the main thread is not a signal handler.
+        for module, counts in (('pika.adapters.thread_safe_connection', True),
+                               ('pika.adapters.select_connection', False)):
+            with self.subTest(module=module):
+                # The same code, run as if it were defined in that module.
+                run = types.FunctionType(
+                    (lambda check: check(sys._getframe())).__code__, {
+                        '__name__': module,
+                        'sys': sys
+                    })
+                self.assertIs(run(_interrupts_pika), counts)
+
+    def test_application_frames_do_not_count(self):
+        self.assertFalse(_interrupts_pika(sys._getframe()))
+
+
+class _StopClose(Exception):
+    pass
+
+
+class CloseFromASignalHandlerTests(_ConnectionHarness, unittest.TestCase):
+    """A signal handler's `close()` runs on top of the frame it interrupted (#1867)."""
+
+    def test_abort_and_exit_are_not_counted_as_interrupting(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        seen = []
+
+        def record(frame):
+            seen.append(_interrupts_pika(frame))
+            raise _StopClose
+
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika',
+                   side_effect=record):
+            conn.abort()
+            with self.assertRaises(_StopClose), conn:
+                pass
+        self.assertEqual(seen, [False, False])
+
+    def test_close_from_another_connections_worker_is_not_walked(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        pool = _BoundedWorkPool(maxsize=10,
+                                put_timeout=5,
+                                thread_name='other-worker',
+                                owner=MagicMock())
+        self.addCleanup(pool.shutdown, wait=True, timeout=5)
+        done = threading.Event()
+
+        def close_from_worker():
+            with contextlib.suppress(_StopClose):
+                conn.close()
+            done.set()
+
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika'
+                  ) as walk, patch.object(conn,
+                                          '_is_pool_worker_thread',
+                                          side_effect=_StopClose):
+            pool.submit(close_from_worker)
+            self.assertTrue(done.wait(timeout=5))
+        walk.assert_not_called()
+
+    @unittest.skipUnless(threading.current_thread() is threading.main_thread(),
+                         'an interrupting close runs on the main thread')
+    def test_a_close_after_the_handler_returned_waits_for_the_close(self):
+        conn, _mock_conn, _mock_ioloop = self._make_connection()
+        conn._ioloop_thread = MagicMock()
+        conn._ioloop_thread.is_alive.return_value = False
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika',
+                   return_value=True):
+            conn.close(timeout=1)
+        conn._ioloop_thread.join.assert_not_called()
+        conn.close(timeout=1)
+        conn._ioloop_thread.join.assert_called()
+
+    @unittest.skipUnless(threading.current_thread() is threading.main_thread(),
+                         'an interrupting close runs on the main thread')
+    def test_an_interrupting_close_of_a_closed_connection_does_nothing(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        conn._closed_reason = ConnectionClosedByClient(200, 'shutdown')
+        mock_ioloop.add_callback_threadsafe.reset_mock()
+        with patch('pika.adapters.thread_safe_connection._interrupts_pika',
+                   return_value=True), patch.object(
+                       conn, '_is_pool_worker_thread') as is_worker:
+            conn.close()
+        is_worker.assert_not_called()
+        mock_ioloop.add_callback_threadsafe.assert_not_called()
+
+    @unittest.skipUnless(
+        hasattr(signal, 'SIGALRM') and
+        threading.current_thread() is threading.main_thread(),
+        'needs SIGALRM delivered to the main thread')
+    def test_close_from_a_handler_inside_channel_waiters_lock(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        elapsed, scheduled = [], []
+
+        def handler(_signum, _frame):
+            calls_before = mock_ioloop.add_callback_threadsafe.call_count
+            started = time.monotonic()
+            conn.close(timeout=2)
+            elapsed.append(time.monotonic() - started)
+            scheduled.append(mock_ioloop.add_callback_threadsafe.call_count -
+                             calls_before)
+
+        class _SignallingList(list):
+
+            def append(self, item):
+                super().append(item)
+                # The handler runs as soon as this returns, inside the lock in `channel()`.
+                os.kill(os.getpid(), signal.SIGALRM)
+
+        def release_if_deadlocked():
+            # Turns the deadlock this test guards against into a failure, not a hang.
+            if not handled.wait(timeout=5):
+                conn._channel_waiters_lock.release()
+
+        previous = signal.signal(signal.SIGALRM, handler)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        handled = threading.Event()
+        threading.Thread(target=release_if_deadlocked, daemon=True).start()
+        conn._blocking_waiters = _SignallingList()
+        with contextlib.suppress(Exception):
+            conn.channel(timeout=0.1)
+        handled.set()
+        self.assertEqual(len(elapsed), 1)
+        self.assertLess(elapsed[0], 1)
+        self.assertEqual(scheduled, [1])
+
+    @unittest.skipUnless(
+        hasattr(signal, 'setitimer') and
+        threading.current_thread() is threading.main_thread(),
+        'needs SIGALRM delivered to the main thread')
+    def test_close_from_a_handler_that_interrupted_a_blocked_publish(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        gate = conn._publish_gate
+        gate.set_writing_paused(True)
+        calls_before = mock_ioloop.add_callback_threadsafe.call_count
+        elapsed = []
+
+        def handler(_signum, _frame):
+            started = time.monotonic()
+            with patch.object(conn, '_quiesce_all_pools') as quiesce:
+                conn.close(timeout=2)
+            elapsed.append(time.monotonic() - started)
+            quiesce.assert_not_called()
+
+        previous = signal.signal(signal.SIGALRM, handler)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        self.addCleanup(signal.setitimer, signal.ITIMER_REAL, 0)
+        signal.setitimer(signal.ITIMER_REAL, 0.2)
+        # Blocks until the handler's close refuses waiting publishers.
+        self.assertFalse(gate.admit(1, wait=True, owner=None))
+        self.assertEqual(len(elapsed), 1)
+        self.assertLess(elapsed[0], 1)
+        self.assertEqual(mock_ioloop.add_callback_threadsafe.call_count,
+                         calls_before + 1)
 
 
 if __name__ == '__main__':
