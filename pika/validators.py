@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import math
 import numbers
+import threading
 from typing import Any, Callable
+
+from pika._utils import is_nan
 
 
 def require_string(value: Any, value_name: str) -> None:
@@ -103,3 +106,31 @@ def seconds(name: str, value: Any, allow_zero: bool) -> float:
         bound = '>= 0' if allow_zero else '> 0'
         raise ValueError(f'{name} must be {bound}, but got {value!r}')
     return result
+
+
+def not_nan(name: str, value: float | None) -> None:
+    """
+    Refuse a NaN number of seconds.
+
+    :param name: value name to use in error message
+    :param value: seconds, or ``None``
+    :raises: ValueError
+    """
+    if value is not None and is_nan(value):
+        raise ValueError(f'{name} must be a number of seconds or None, not NaN')
+
+
+def wait_timeout(name: str, value: float | None) -> float | None:
+    """
+    Return a timeout `threading.Event.wait` can take, refusing NaN before the caller sends anything.
+
+    :param name: value name to use in error message
+    :param value: seconds to wait, or ``None`` to wait without a limit; a value longer than
+        `threading.TIMEOUT_MAX`, such as infinity, also means no limit
+    :returns: *value*, or ``None`` for no limit
+    :raises: ValueError
+    """
+    not_nan(name, value)
+    if value is None or value > threading.TIMEOUT_MAX:
+        return None
+    return value
