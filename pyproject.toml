@@ -130,7 +130,7 @@ dependencies = [
     "coverage",
     # tests/unit/docs_site_tests.py loads .ci/, which imports this.
     "packaging",
-    "docformatter",
+    "docformatter==1.7.8",
     "gevent",
     "pytest>=7.0.0",
     "pytest-cov",
