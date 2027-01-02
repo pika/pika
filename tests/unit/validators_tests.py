@@ -20,3 +20,24 @@ class RequireStringTests(unittest.TestCase):
                     check(value, 'routing_key')
                 self.assertLess(len(str(ctx.exception)), 100)
                 self.assertIn(type(value).__name__, str(ctx.exception))
+
+
+class ZeroOrGreaterTests(unittest.TestCase):
+
+    def test_accepts_zero_and_positive(self):
+        validators.zero_or_greater('prefetch_count', 0)
+        validators.zero_or_greater('prefetch_count', 1)
+
+    def test_rejects_negative(self):
+        with self.assertRaises(ValueError):
+            validators.zero_or_greater('prefetch_count', -1)
+
+    def test_rejects_negative_fraction(self):
+        # int(-0.5) is 0, so a truncating check used to let this through.
+        with self.assertRaises(TypeError):
+            validators.zero_or_greater('prefetch_count', -0.5)
+
+    def test_rejects_non_integer(self):
+        for value in (1.5, True, '3', None):
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                validators.zero_or_greater('prefetch_count', value)

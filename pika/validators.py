@@ -74,9 +74,14 @@ def zero_or_greater(name: str, value: int) -> None:
 
     :param name: value name to use in error message
     :param value: value to check
-    :raises: ValueError
+    :raises: TypeError if value is a bool or not an integer
+    :raises: ValueError if value is negative
     """
-    if int(value) < 0:
+    # bool subclasses numbers.Integral; True would silently become 1.
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+        raise TypeError(
+            f'{name} must be an int, but got {type(value).__name__}')
+    if value < 0:
         errmsg = f'{name} must be >= 0, but got {value}'
         raise ValueError(errmsg)
 
