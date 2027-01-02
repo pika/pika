@@ -3577,13 +3577,22 @@ class _ConnectionHarness:
 
             MockSelectConn.side_effect = fake_init
             MockSelectConn.return_value = mock_conn
-            mock_ioloop.start.side_effect = (lambda: running.wait(timeout=30))
+            started = threading.Event()
+
+            def start():
+                started.set()
+                running.wait(timeout=30)
+
+            mock_ioloop.start.side_effect = start
 
             conn = Connection(
                 parameters='params',
                 on_open_error_callback=on_open_error_callback,
                 on_close_callback=on_close_callback,
             )
+        # `__init__` returns once the connection opens, which can be before the IOLoop thread calls
+        # `start()`; a test that snapshots the loop's calls must not race it.
+        started.wait(timeout=30)
         # The loop is held open rather than allowed to return at once: a
         # connection whose IOLoop thread has exited has had its pools shut
         # down by `_run_ioloop`'s tail, so tests cannot submit to the pools
