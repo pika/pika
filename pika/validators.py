@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import numbers
 from typing import Any, Callable
 
 
@@ -14,7 +16,8 @@ def require_string(value: Any, value_name: str) -> None:
     :raises: TypeError
     """
     if not isinstance(value, str):
-        raise TypeError(f'{value_name} must be a str, but got {value!r}')
+        raise TypeError(
+            f'{value_name} must be a str, but got {type(value).__name__}')
 
 
 def require_name(value: Any, value_name: str) -> None:
@@ -26,8 +29,8 @@ def require_name(value: Any, value_name: str) -> None:
     :raises: TypeError
     """
     if not isinstance(value, (str, bytes)):
-        raise TypeError(
-            f'{value_name} must be a str or bytes, but got {value!r}')
+        raise TypeError(f'{value_name} must be a str or bytes, but got '
+                        f'{type(value).__name__}')
 
 
 def require_callback(callback: Callable[..., Any],
@@ -76,3 +79,27 @@ def zero_or_greater(name: str, value: int) -> None:
     if int(value) < 0:
         errmsg = f'{name} must be >= 0, but got {value}'
         raise ValueError(errmsg)
+
+
+def seconds(name: str, value: Any, allow_zero: bool) -> float:
+    """
+    Return *value* as a float number of seconds.
+
+    :param name: value name to use in error messages
+    :param value: the duration to check
+    :param allow_zero: whether 0 is accepted
+    :raises TypeError: if *value* is a bool or not a real number
+    :raises ValueError: if *value* is NaN, negative, 0 when *allow_zero* is false, or too large for
+        a float
+    """
+    # bool subclasses numbers.Real; True would silently become 1.0 s.
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise TypeError(f'{name} must be a float or int, but got {value!r}')
+    try:
+        result = float(value)
+    except OverflowError:
+        raise ValueError(f'{name} is too large to be a float') from None
+    if math.isnan(result) or result < 0 or (result == 0 and not allow_zero):
+        bound = '>= 0' if allow_zero else '> 0'
+        raise ValueError(f'{name} must be {bound}, but got {value!r}')
+    return result
