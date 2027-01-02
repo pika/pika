@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import abc
 import ast
+import collections
 import copy
 import functools
 import logging
@@ -44,6 +45,12 @@ PRODUCT = 'Pika Python Client Library'
 LOGGER = logging.getLogger(__name__)
 
 _FRAME_OVERHEAD = spec.FRAME_HEADER_SIZE + spec.FRAME_END_SIZE
+
+
+def _is_tls_alert(error: BaseException) -> bool:
+    """Return whether *error* reports a TLS alert from the peer, such as a refused certificate."""
+    # The message, not `reason`: 3.7 leaves `reason` None for TLSV13_ALERT_CERTIFICATE_REQUIRED.
+    return isinstance(error, ssl.SSLError) and ' alert ' in str(error)
 
 
 class Parameters:
@@ -178,15 +185,14 @@ class Parameters:
             seconds, for the connection to remain blocked; if the timeout
             expires, the connection will be torn down, triggering the
             connection's on_close_callback
+        :raises TypeError: if *value* is a bool or not a real number.
+        :raises ValueError: if *value* is NaN, negative, or too large for a float.
 
         """
         if value is not None:
-            if not isinstance(value, numbers.Real):
-                raise TypeError('blocked_connection_timeout must be a Real '
-                                f'number, but got {value!r}')
-            if value < 0 or pika._utils.is_nan(value):
-                raise ValueError('blocked_connection_timeout must be >= 0, but '
-                                 f'got {value!r}')
+            value = validators.seconds('blocked_connection_timeout',
+                                       value,
+                                       allow_zero=True)
         self._blocked_connection_timeout = value
 
     @property
@@ -396,8 +402,11 @@ class Parameters:
                 raise TypeError(
                     f'heartbeat must be an int or a callable function, but got {value!r}'
                 )
-            if not callable(value) and value < 0:
-                raise ValueError(f'heartbeat must >= 0, but got {value!r}')
+            if not callable(value):
+                if value < 0:
+                    raise ValueError(f'heartbeat must >= 0, but got {value!r}')
+                # The heartbeat checker is only created for an int (#1908).
+                value = int(value)
         self._heartbeat = value  # pyright: ignore[reportAttributeAccessIssue]
 
     @property
@@ -472,15 +481,13 @@ class Parameters:
         """
         :param value: interval between socket connection attempts;
             see also `connection_attempts`.
-        :raises ValueError: if *value* is NaN.
+        :raises TypeError: if *value* is a bool or not a real number.
+        :raises ValueError: if *value* is NaN, negative, or too large for a float.
 
         """
-        if not isinstance(value, numbers.Real):
-            raise TypeError(
-                f'retry_delay must be a float or int, but got {value!r}')
-        if pika._utils.is_nan(value):
-            raise ValueError(f'retry_delay must not be NaN, but got {value!r}')
-        self._retry_delay = value
+        self._retry_delay = validators.seconds('retry_delay',
+                                               value,
+                                               allow_zero=True)
 
     @property
     def socket_timeout(self) -> float | None:
@@ -499,14 +506,9 @@ class Parameters:
 
         """
         if value is not None:
-            # bool subclasses numbers.Real; True would silently become 1.0s
-            if isinstance(value, bool) or not isinstance(value, numbers.Real):
-                raise TypeError('socket_timeout must be a float or int, '
-                                f'but got {value!r}')
-            if value <= 0 or pika._utils.is_nan(value):
-                raise ValueError(
-                    f'socket_timeout must be > 0, but got {value!r}')
-            value = float(value)
+            value = validators.seconds('socket_timeout',
+                                       value,
+                                       allow_zero=False)
 
         self._socket_timeout = value
 
@@ -530,14 +532,7 @@ class Parameters:
 
         """
         if value is not None:
-            # bool subclasses numbers.Real; True would silently become 1.0s
-            if isinstance(value, bool) or not isinstance(value, numbers.Real):
-                raise TypeError('stack_timeout must be a float or int, '
-                                f'but got {value!r}')
-            if value <= 0 or pika._utils.is_nan(value):
-                raise ValueError(
-                    f'stack_timeout must be > 0, but got {value!r}')
-            value = float(value)
+            value = validators.seconds('stack_timeout', value, allow_zero=False)
 
         self._stack_timeout = value
 
@@ -1243,6 +1238,11 @@ class Connection(abc.ABC):
         self.frames_received = 0
         self._heartbeat_checker = None
 
+        # One entry per Connection.UpdateSecret awaiting its reply, oldest first
+        self._update_secret_callbacks: collections.deque[Callable[
+            [frame.Method[spec.Connection.UpdateSecretOk]],
+            Any] | None] = collections.deque()
+
         # When closing, holds reason why
         self._error = None
 
@@ -1470,8 +1470,9 @@ class Connection(abc.ABC):
         :raises ValueError: if a non-zero *channel_number* is outside 1 to
             `pika.channel.MAX_CHANNELS` or belongs to a channel that is not closed.
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`, or if,
-            without *channel_number*, the only free number within it belongs to a closed channel
-            whose close callbacks are running; reuse that one with `channel(ch.channel_number)`.
+            without *channel_number*, every number left within it belongs to a channel that has not
+            finished closing; from a closed one's close callbacks, reuse its number with
+            `channel(ch.channel_number)`.
         """
         if not self.is_open:
             raise exceptions.ConnectionWrongStateError(
@@ -1518,7 +1519,8 @@ class Connection(abc.ABC):
     ) -> None:
         """RabbitMQ AMQP extension - This method updates the secret used to authenticate this connection.
         It is used when secrets have an expiration date and need to be renewed, like OAuth 2 tokens.
-        Pass a callback to be notified of the response from the server.
+        Pass a callback to be notified of the response from the server. Calls may overlap: each
+        callback receives the response to its own call.
 
         :param new_secret: The new secret
         :param reason: The reason for the secret update
@@ -1535,8 +1537,10 @@ class Connection(abc.ABC):
                 f'Secret update requires an open connection: {self}')
 
         validators.rpc_completion_callback(callback)
-        self._rpc(0, spec.Connection.UpdateSecret(new_secret, reason), callback,
-                  [spec.Connection.UpdateSecretOk])
+        self._send_method(0, spec.Connection.UpdateSecret(new_secret, reason))
+        self._update_secret_callbacks.append(callback)
+        self.callbacks.add(0, spec.Connection.UpdateSecretOk,
+                           self._on_update_secret_ok)
 
     def close(self,
               reply_code: int = 200,
@@ -1907,18 +1911,23 @@ class Connection(abc.ABC):
         if len(self._channels) < limit:
             return
         # A closed channel no longer counts: the broker frees it before sending CloseOk, or on
-        # reading ours, which precedes any Channel.Open a close callback sends. Closing ones count.
-        in_use = sum(1 for ch in self._channels.values() if not ch.is_closed)
+        # reading ours, which precedes any Channel.Open a close callback sends. A closing one counts
+        # unless we already sent CloseOk for a crossing broker close (#1904); its number stays held.
+        in_use = sum(1 for ch in self._channels.values()
+                     if not (ch.is_closed or ch._close_ok_sent))
         if in_use >= limit:
-            raise exceptions.NoFreeChannels(host=self.params.host,
-                                            port=self.params.port)
+            raise exceptions.NoFreeChannels(
+                'The connection has run out of free channels: '
+                f'{in_use} of channel_max {limit} are in use',
+                host=self.params.host,
+                port=self.params.port)
 
     def _next_channel_number(self) -> int:
         """
         Return the lowest number within `channel_max` that no channel holds.
 
         :raises NoFreeChannels: if another channel would exceed the negotiated `channel_max`, or a
-            closed channel whose close callbacks are still running holds the only free number.
+            channel that has not finished closing holds every number left.
         """
         self._check_free_channel()
         limit = self.params.channel_max or pika.channel.MAX_CHANNELS
@@ -1926,8 +1935,11 @@ class Connection(abc.ABC):
             if num not in self._channels:
                 return num
         # Leave a closed holder's number to an explicit reuse from its own close callbacks.
-        raise exceptions.NoFreeChannels(host=self.params.host,
-                                        port=self.params.port)
+        raise exceptions.NoFreeChannels(
+            'The connection has run out of free channels: every number left within channel_max '
+            f'{limit} is held by a channel that has not finished closing',
+            host=self.params.host,
+            port=self.params.port)
 
     def _on_channel_cleanup(self, channel: Channel) -> None:
         """
@@ -2072,6 +2084,18 @@ class Connection(abc.ABC):
         LOGGER.debug('_on_connection_close_ok: frame=%s', method_frame)
 
         self._terminate_stream(None)
+
+    def _on_update_secret_ok(
+            self,
+            method_frame: frame.Method[spec.Connection.UpdateSecretOk]) -> None:
+        """
+        Pass Connection.UpdateSecretOk to the callback of the oldest unanswered `update_secret`.
+
+        :param method_frame: The Connection.UpdateSecretOk frame
+        """
+        callback = self._update_secret_callbacks.popleft()
+        if callback is not None:
+            callback(method_frame)
 
     def _default_on_connection_error(self, _connection_unused: Connection,
                                      error: Exception) -> None:
@@ -2364,8 +2388,10 @@ class Connection(abc.ABC):
         self._remove_heartbeat()
 
         # Remove connection management callbacks
-        self._remove_callbacks(0,
-                               [spec.Connection.Close, spec.Connection.Start])
+        self._remove_callbacks(0, [
+            spec.Connection.Close, spec.Connection.Start,
+            spec.Connection.UpdateSecretOk
+        ])
 
         if self.params.blocked_connection_timeout is not None:
             self._remove_callbacks(
@@ -2374,7 +2400,9 @@ class Connection(abc.ABC):
         cause = self._error.__cause__
         # Guess from the state only when the peer ended the stream (no cause, an OSError, or a
         # broker Close); a failure raised while handling a frame stays a StreamLostError (#1886).
-        peer_ended = cause is None or isinstance(cause, OSError)
+        # A TLS alert names its own cause; under TLS 1.3 it can arrive after the handshake (#1917).
+        peer_ended = cause is None or (isinstance(cause, OSError) and
+                                       not _is_tls_alert(cause))
         if (not self._opened and peer_ended and isinstance(
                 self._error,
             (exceptions.StreamLostError, exceptions.ConnectionClosedByBroker))):

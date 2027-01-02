@@ -36,4 +36,12 @@ jobs:
           python -m pip install --upgrade pip wheel
           python -m pip install hatch
       - name: Test with pytest
-        run: hatch run test -v ${{ matrix.test-tls && '--use-tls' || '' }}
+        run: hatch run test -v --cov=pika --cov-report=xml:coverage.xml ${{ matrix.test-tls && '--use-tls' || '' }}
+      # Flagged so Codecov carries the macOS-only lines forward to commits this job does not run on.
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          flags: macos
+          fail_ci_if_error: false

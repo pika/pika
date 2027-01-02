@@ -10,14 +10,15 @@ import unittest
 import weakref
 from unittest.mock import ANY, MagicMock, patch
 
-from pika import ConnectionParameters, exceptions, frame, spec
-from pika.adapters.select_connection import _PollerBase
+from pika import ConnectionParameters, exceptions, frame, spec, validators
+from pika.adapters.select_connection import SelectConnection, _PollerBase
 from pika.adapters.thread_safe_connection import (
     _CLOSE_HANDSHAKE_FLOOR,
     DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
     Channel,
     Connection,
     _BoundedWorkPool,
+    _close_budget,
     _GateState,
     _pool_owner_gate,
     _PublishGate,
@@ -689,16 +690,24 @@ class BoundedWorkPoolTests(unittest.TestCase):
                                 thread_name='test-pool',
                                 owner=STANDALONE)
 
-        # The worker starts on first submit. Then a malformed queue item, since
-        # #1751 made a work item's own exception non-fatal: the unpack above the
-        # guard is what still ends a worker.
-        pool.submit(lambda: None)
-        pool._queue.put(object())
-        for _ in range(100):
-            if pool._thread is not None and not pool._thread.is_alive():
-                break
-            time.sleep(0.05)
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            # The worker starts on first submit. Then a malformed queue item, since
+            # #1751 made a work item's own exception non-fatal: the unpack above the
+            # guard is what still ends a worker.
+            pool.submit(lambda: None)
+            pool._queue.put(object())
+            for _ in range(100):
+                if pool._thread is not None and not pool._thread.is_alive():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(pool._thread)
+            pool._thread.join(timeout=5)
         self.assertFalse(pool._thread.is_alive())
+        if hasattr(threading, 'excepthook'):  # 3.8+
+            self.assertEqual(raised, [TypeError])
         pool._queue.put(('filler', ()))  # no slot will ever free
         self.assertTrue(pool._queue.full())
 
@@ -729,19 +738,27 @@ class BoundedWorkPoolTests(unittest.TestCase):
                                 thread_name='test-pool',
                                 owner=STANDALONE)
 
-        # The worker starts on first submit. Then a malformed queue item, since
-        # #1751 made a work item's own exception non-fatal: the unpack above the
-        # guard is what still ends a worker.
-        pool.submit(lambda: None)
-        pool._queue.put(object())
-        for _ in range(100):
-            if pool._thread is not None and not pool._thread.is_alive():
-                break
-            time.sleep(0.05)
+        raised = []
+        with patch('threading.excepthook',
+                   lambda args: raised.append(args.exc_type),
+                   create=True):
+            # The worker starts on first submit. Then a malformed queue item, since
+            # #1751 made a work item's own exception non-fatal: the unpack above the
+            # guard is what still ends a worker.
+            pool.submit(lambda: None)
+            pool._queue.put(object())
+            for _ in range(100):
+                if pool._thread is not None and not pool._thread.is_alive():
+                    break
+                time.sleep(0.05)
+            self.assertIsNotNone(pool._thread)
+            pool._thread.join(timeout=5)
         self.assertFalse(
             pool._thread.is_alive(),
             'the worker survived, so this test did not exercise '
             'the dead-worker path')
+        if hasattr(threading, 'excepthook'):  # 3.8+
+            self.assertEqual(raised, [TypeError])
 
         # Run it on its own thread and join with a bound: calling it inline
         # would make a regression hang this test rather than fail it, and a
@@ -3551,13 +3568,22 @@ class _ConnectionHarness:
 
             MockSelectConn.side_effect = fake_init
             MockSelectConn.return_value = mock_conn
-            mock_ioloop.start.side_effect = (lambda: running.wait(timeout=30))
+            started = threading.Event()
+
+            def start():
+                started.set()
+                running.wait(timeout=30)
+
+            mock_ioloop.start.side_effect = start
 
             conn = Connection(
                 parameters='params',
                 on_open_error_callback=on_open_error_callback,
                 on_close_callback=on_close_callback,
             )
+        # `__init__` returns once the connection opens, which can be before the IOLoop thread calls
+        # `start()`; a test that snapshots the loop's calls must not race it.
+        started.wait(timeout=30)
         # The loop is held open rather than allowed to return at once: a
         # connection whose IOLoop thread has exited has had its pools shut
         # down by `_run_ioloop`'s tail, so tests cannot submit to the pools
@@ -4090,6 +4116,98 @@ class ConsumerPoolConnectionIntegrationTests(_ConnectionHarness,
             with self.assertRaises(RuntimeError):
                 conn._connection_work_pool.submit(lambda: None)
             self.assertIn('timed out', str(ctx.exception))
+
+    def test_init_keyboard_interrupt_stops_and_joins_ioloop(self):
+        self._assert_interrupted_init(KeyboardInterrupt(), timeout=10)
+
+    def test_init_signal_error_stops_and_joins_even_if_opened(self):
+
+        class SignalError(Exception):
+            pass
+
+        self._assert_interrupted_init(SignalError(), timeout=None, opened=True)
+
+    def _assert_interrupted_init(self, error, timeout, opened=False):
+        stopped = threading.Event()
+        mock_conn = MagicMock(_transport=None)
+        ioloop = mock_conn.ioloop
+        ioloop.start.side_effect = lambda: stopped.wait(timeout=5)
+        ioloop.stop.side_effect = stopped.set
+        ioloop.add_callback_threadsafe.side_effect = lambda cb: cb()
+        conn = None
+
+        def interrupt(timeout):
+            thread = conn._ioloop_thread
+            self.addCleanup(thread.join, timeout=5)
+            self.addCleanup(stopped.set)
+            thread.join = MagicMock(wraps=thread.join)
+            if opened:
+                conn._on_connection_open(mock_conn)
+            raise error
+
+        def fake_init(on_open_callback, **kwargs):
+            nonlocal conn
+            conn = on_open_callback.__self__
+            conn._connected_event.wait = MagicMock(side_effect=interrupt)
+            return mock_conn
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection',
+                   side_effect=fake_init), self.assertRaises(
+                       type(error)) as ctx:
+            Connection(parameters='params', timeout=timeout)
+
+        self.assertIs(ctx.exception, error)
+        conn._connected_event.wait.assert_called_once_with(timeout=timeout)
+        ioloop.add_callback_threadsafe.assert_called_once_with(ioloop.stop)
+        ioloop.stop.assert_called_once_with()
+        conn._ioloop_thread.join.assert_called_once_with(timeout=timeout)
+        self.assertFalse(conn._ioloop_thread.is_alive())
+        with self.assertRaises(RuntimeError):
+            conn._connection_work_pool.submit(lambda: None)
+
+    def test_interrupted_handshake_stops_the_real_ioloop(self):
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        listener.settimeout(5)
+        conn = None
+        pair = []
+
+        def clean_up():
+            if conn._ioloop_thread.is_alive():
+                ioloop = conn._connection.ioloop
+                ioloop.add_callback_threadsafe(ioloop.stop)
+                conn._ioloop_thread.join(timeout=5)
+            # Closing the IOLoop leaves the transport socket open (#1936).
+            if conn._connection._transport is not None:
+                conn._connection._transport._close_and_finalize()
+
+        def interrupt(timeout):
+            peer, _ = listener.accept()
+            self.addCleanup(peer.close)
+            self.addCleanup(clean_up)
+            peer.settimeout(5)
+            # Keep the peer open without answering the AMQP protocol header.
+            self.assertEqual(peer.recv(1), b'A')
+            poller = conn._connection.ioloop._poller
+            pair.extend((poller._r_interrupt, poller._w_interrupt))
+            raise KeyboardInterrupt
+
+        def connect(**kwargs):
+            nonlocal conn
+            conn = kwargs['on_open_callback'].__self__
+            conn._connected_event.wait = interrupt
+            return SelectConnection(**kwargs)
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection',
+                   side_effect=connect), self.assertRaises(KeyboardInterrupt):
+            Connection(ConnectionParameters(*listener.getsockname()))
+
+        self.assertFalse(conn._ioloop_thread.is_alive())
+        with self.assertRaises(RuntimeError):
+            conn._connection_work_pool.submit(lambda: None)
+        self.assertEqual([sock.fileno() for sock in pair], [-1, -1])
 
     def test_channel_raises_timeout_error(self):
         """Channel() must raise TimeoutError if Channel.OpenOk never arrives."""
@@ -4669,6 +4787,12 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             def _drain_pool(self, _deadline):
                 order.append(('drain', self.name))
 
+            def _signal_pool_shutdown(self):
+                pass
+
+            def _shutdown_pool(self, timeout=None):
+                pass
+
         with conn._channel_waiters_lock:
             conn._channels.extend([Phase('a'), Phase('b')])
 
@@ -4936,6 +5060,88 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
             self._run_ioloop_body_again(conn, mock_ioloop, SystemExit(3))
         self.assertIsInstance(reasons_at_close[0], AMQPConnectionError)
 
+    def _finished_and_pending_waiters(self, conn):
+        own_error = ValueError('encode failed')
+        finished = (threading.Event(), [None])
+        failed = (threading.Event(), [own_error])
+        pending = (threading.Event(), [None])
+        for event, _error in (finished, failed):
+            event.set()
+        with conn._channel_waiters_lock:
+            conn._blocking_waiters.extend([finished, failed, pending])
+        return finished, failed, own_error, pending
+
+    def test_a_call_failing_after_the_close_woke_it_raises_the_close_reason(
+            self):
+        # The close wakes the waiter in the same IOLoop turn that then runs the queued call.
+        reason = Exception('gone')
+        late = exceptions.ChannelWrongStateError('Channel is closed.')
+
+        def close_then_run(conn, run):
+            with conn._channel_waiters_lock:
+                for event, error in conn._blocking_waiters:
+                    error[0] = reason
+                    event.set()
+            run()
+
+        ch, raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        wrapper._schedule_unchecked.side_effect = (
+            lambda run: close_then_run(wrapper, run))
+        raw_ch.queue_declare.side_effect = late
+        raw_ch.basic_get.side_effect = late
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_ioloop.add_callback_threadsafe.side_effect = (
+            lambda run: close_then_run(conn, run))
+        mock_conn.channel.side_effect = exceptions.ConnectionWrongStateError(
+            'closed')
+        for name, call in (('queue_declare', lambda: ch.queue_declare('q')),
+                           ('basic_get', lambda: ch.basic_get('q')),
+                           ('channel', conn.channel)):
+            with self.subTest(name):
+                with self.assertRaises(Exception) as raised:
+                    call()
+                self.assertIs(raised.exception, reason)
+
+    def test_the_close_after_a_forced_close_keeps_the_forced_reason(self):
+        conn, mock_conn, _mock_ioloop = self._make_connection()
+        conn._record_forced_close('stuck')
+        forced = conn._closed_reason
+        pending = (threading.Event(), [None])
+        with conn._channel_waiters_lock:
+            conn._blocking_waiters.append(pending)
+        conn._on_connection_closed(
+            mock_conn,
+            exceptions.ConnectionClosedByClient(200, 'Normal shutdown'))
+        self.assertIs(conn._closed_reason, forced)
+        self.assertIs(pending[1][0], forced)
+
+    def test_every_close_path_leaves_a_finished_wait_its_outcome(self):
+        # An RPC's reply and Connection.Close can be processed in one IOLoop turn, before the
+        # caller wakes and unregisters (#1913).
+        reason = Exception('gone')
+
+        def connection_closed(conn, mock_conn, _mock_ioloop):
+            conn._on_connection_closed(mock_conn, reason)
+
+        def forced_close(conn, _mock_conn, _mock_ioloop):
+            conn._record_forced_close('stuck')
+
+        def ioloop_crash(conn, _mock_conn, mock_ioloop):
+            with patch.object(conn, '_drain_pools_after_ioloop'):
+                self._run_ioloop_body_again(conn, mock_ioloop,
+                                            RuntimeError('crash'))
+
+        for close in (connection_closed, forced_close, ioloop_crash):
+            with self.subTest(close=close.__name__):
+                conn, mock_conn, mock_ioloop = self._make_connection()
+                finished, failed, own_error, pending = (
+                    self._finished_and_pending_waiters(conn))
+                close(conn, mock_conn, mock_ioloop)
+                self.assertIsNone(finished[1][0])
+                self.assertIs(failed[1][0], own_error)
+                self.assertTrue(pending[0].is_set())
+                self.assertIs(pending[1][0], conn._closed_reason)
+
     def test_a_failure_recording_the_reason_still_releases_every_caller(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         thread, result = self._block_a_publisher(conn)
@@ -4959,6 +5165,29 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         self.assertTrue(woken.is_set())
         self.assertIsInstance(err[0], AMQPConnectionError)
         drain.assert_called_once_with()
+
+    def test_a_failing_log_handler_still_records_the_reason_and_wakes_callers(
+            self):
+        for failing in ('IOLoop thread crashed', None):
+            with self.subTest(failing=failing or 'every log call'):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                woken, err = threading.Event(), [None]
+                with conn._channel_waiters_lock:
+                    conn._blocking_waiters.append((woken, err))
+
+                def log(message, *args, failing=failing, **kwargs):
+                    if failing in (None, message):
+                        raise RuntimeError('handler failed')
+
+                with patch(
+                        'pika.adapters.thread_safe_connection.LOGGER.exception',
+                        side_effect=log), patch.object(
+                            conn, '_drain_pools_after_ioloop'):
+                    self._run_ioloop_body_again(conn, mock_ioloop,
+                                                RuntimeError('crash'))
+                self.assertIsNotNone(conn._closed_reason)
+                self.assertTrue(woken.is_set())
+                self.assertIs(err[0], conn._closed_reason)
 
     def test_a_failed_warning_on_a_normal_exit_still_drains_the_pools(self):
         conn, _mock_conn, mock_ioloop = self._make_connection()
@@ -5645,6 +5874,121 @@ class ChannelOpenExceptionPathTests(_ConnectionHarness, unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             conn.channel(timeout=0.5)
         self.assertIs(ctx.exception, boom)
+
+
+class InvalidTimeoutTests(_ConnectionHarness, unittest.TestCase):
+    """A NaN timeout is refused before anything reaches the IOLoop, except by a close (#1907)."""
+
+    def test_wait_timeout_reads_a_wait_past_timeout_max_as_no_limit(self):
+        for value, expected in ((None, None), (0, 0), (-1, -1), (2.5, 2.5),
+                                (threading.TIMEOUT_MAX, threading.TIMEOUT_MAX),
+                                (threading.TIMEOUT_MAX * 2,
+                                 None), (float('inf'), None)):
+            with self.subTest(value=value):
+                self.assertEqual(validators.wait_timeout('timeout', value),
+                                 expected)
+        with self.assertRaisesRegex(ValueError, 'timeout must .* not NaN'):
+            validators.wait_timeout('timeout', float('nan'))
+
+    def test_close_budget_reads_nan_as_no_budget(self):
+        for value, expected in ((float('nan'), 0.0), (-1, -1),
+                                (float('inf'), None), (None, None), (5, 5)):
+            with self.subTest(value=value):
+                self.assertEqual(_close_budget(value), expected)
+
+    def test_channel_close_with_a_nan_timeout_still_closes(self):
+        ch, _raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        ch.close(timeout=float('nan'))
+        self.assertNotEqual(wrapper.method_calls, [])
+
+    _make_channel = BlockingMethodTimeoutTests._make_channel
+    _run_immediate_rpc = BlockingRPCPassthroughTests._run_immediate_rpc
+
+    def _waits(self):
+        """Record every `Event.wait` timeout while the returned patch is active."""
+        waits = []
+
+        class RecordingEvent(threading.Event):
+
+            def wait(self, timeout=None):
+                waits.append(timeout)
+                return super().wait(timeout)
+
+        return waits, patch.object(threading, 'Event', RecordingEvent)
+
+    def test_a_timeout_past_timeout_max_waits_without_a_limit(self):
+        ch, raw_ch, _wrapper, _frame = self._run_immediate_rpc('queue_declare')
+        raw_ch.basic_get.side_effect = (lambda **kw: kw['callback']
+                                        (None, MagicMock(), None, b''))
+        raw_ch.is_closed = True
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_ioloop.add_callback_threadsafe.side_effect = lambda run: run()
+        mock_conn.channel.side_effect = (
+            lambda on_open_callback: on_open_callback(MagicMock()))
+        for name, call in (
+            ('queue_declare', lambda t: ch.queue_declare('q', timeout=t)),
+            ('basic_get', lambda t: ch.basic_get('q', timeout=t)),
+            ('Connection.channel', lambda t: conn.channel(timeout=t)),
+            ('Channel.close', lambda t: ch.close(timeout=t)),
+        ):
+            with self.subTest(name):
+                waits, recording = self._waits()
+                with recording:
+                    call(float('inf'))
+                self.assertEqual(waits, [None])
+
+    def test_connection_close_and_abort_with_a_nan_timeout_still_close(self):
+        for name in ('close', 'abort'):
+            with self.subTest(name):
+                conn, _mock_conn, mock_ioloop = self._make_connection()
+                getattr(conn, name)(timeout=float('nan'))
+                mock_ioloop.add_callback_threadsafe.assert_called()
+                # A NaN budget reads as spent, not as a deadline that never arrives.
+                self.assertIn('the broker was never asked',
+                              str(conn._closed_reason))
+
+    def test_channel_methods_refuse_a_nan_timeout_before_sending(self):
+        calls = {
+            'queue_declare':
+                lambda ch, t: ch.queue_declare('q', timeout=t),
+            'basic_qos':
+                lambda ch, t: ch.basic_qos(prefetch_count=1, timeout=t),
+            'basic_get':
+                lambda ch, t: ch.basic_get('q', timeout=t),
+            'basic_consume':
+                lambda ch, t: ch.basic_consume('q', MagicMock(), timeout=t),
+            'confirm_delivery':
+                lambda ch, t: ch.confirm_delivery(MagicMock(), timeout=t),
+        }
+        for name, call in calls.items():
+            with self.subTest(name):
+                ch, raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(
+                    self)
+                with self.assertRaisesRegex(ValueError, 'NaN'):
+                    call(ch, float('nan'))
+                self.assertEqual(wrapper.method_calls, [])
+                self.assertEqual(raw_ch.method_calls, [])
+
+    def test_confirm_delivery_refuses_a_nan_timeout_once_confirms_are_on(self):
+        ch, _raw_ch, wrapper = BlockingMethodTimeoutTests._make_channel(self)
+        ch._confirm_select_ok = MagicMock()
+        with self.assertRaisesRegex(ValueError, 'NaN'):
+            ch.confirm_delivery(MagicMock(), timeout=float('nan'))
+        self.assertEqual(wrapper.method_calls, [])
+
+    def test_connection_refuses_a_nan_timeout_before_connecting(self):
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn, self.assertRaisesRegex(
+                      ValueError, 'NaN'):
+            Connection(parameters='params', timeout=float('nan'))
+        MockSelectConn.assert_not_called()
+
+    def test_connection_channel_refuses_a_nan_timeout(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        before = list(mock_ioloop.method_calls)
+        with self.assertRaisesRegex(ValueError, 'NaN'):
+            conn.channel(timeout=float('nan'))
+        self.assertEqual(mock_ioloop.method_calls, before)
 
 
 if __name__ == '__main__':
