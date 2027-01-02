@@ -16,6 +16,8 @@ A heartbeat callable that raises, or returns an invalid value, while the connect
 
 The Twisted adapter now reports a lost connection as the other adapters do. `TwistedProtocolConnection.ready` errbacks with `StreamLostError`, or during the handshake `IncompatibleProtocolError`, `ProbableAuthenticationError` or `ProbableAccessDeniedError`, instead of `AMQPConnectionError(1)`, and a frame that fails to decode arrives as a `StreamLostError` whose `__cause__` is the decode error. The `closed` Deferred fires with a `StreamLostError` where it used to fire with Twisted's `ConnectionDone` or `ConnectionLost`, so code testing for those should test for `StreamLostError`. `ready` also fails with whatever else ended the handshake, as the other adapters' open-error callback receives it, such as `ProtocolVersionMismatch` or a heartbeat callable's own exception, which are not `AMQPConnectionError` (#1905).
 
+`basic_publish` on a `pika.Connection` channel that is closed or closing, while the connection stays open, now raises `ChannelWrongStateError`, with the reason the channel closed as its `__cause__`. In 1.5.2 it returned normally and the message was dropped with only a logged WARNING. A publish from an IOLoop-thread callback is still logged and dropped (#2007).
+
 ## Upgrading to 1.5.2
 
 Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.

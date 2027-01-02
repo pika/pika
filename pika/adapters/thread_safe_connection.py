@@ -36,7 +36,12 @@ if TYPE_CHECKING:
 from pika import frame, spec, validators
 from pika.adapters.select_connection import SelectConnection
 from pika.adapters.utils.io_services_utils import _AsyncTransportBase
-from pika.exceptions import AMQPConnectionError, ConnectionWrongStateError, WorkQueueFullError
+from pika.exceptions import (
+    AMQPConnectionError,
+    ChannelWrongStateError,
+    ConnectionWrongStateError,
+    WorkQueueFullError,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -388,11 +393,20 @@ class _PublishGate:
             self._admitted_bytes += nbytes
             self._admitted_count += 1
         if self._in_state(_GateState.CLOSED):
-            with self._admit_lock:
-                self._admitted_bytes -= nbytes
-                self._admitted_count -= 1
+            self.withdraw(nbytes)
             return False
         return True
+
+    def withdraw(self, nbytes: int) -> None:
+        """Take back a publish counted in on a publisher thread but not queued."""
+        with self._admit_lock:
+            self._admitted_bytes -= nbytes
+            self._admitted_count -= 1
+        self._wake()
+
+    def accepts_publishes(self) -> bool:
+        """Return False once a close has started."""
+        return self._state is _GateState.OPEN
 
     def handed(self, nbytes: int) -> None:
         """Count a publish out once the IOLoop has handed it to the transport, or failed to."""
@@ -782,6 +796,29 @@ class Channel:
             if reason is not None:
                 raise _with_close_traceback(reason,
                                             self._wrapper._closed_reason_tb)
+
+    def _check_can_publish(self) -> None:
+        """
+        Raise if the connection or this channel is known to be closing or closed.
+
+        Best-effort, like `_check_not_closed`: the broker can still close the channel before the
+        IOLoop sends the publish, which is then logged and dropped.
+
+        :raises pika.exceptions.ConnectionWrongStateError: if the connection is closing.
+        :raises pika.exceptions.ChannelWrongStateError: if only the channel is closing or closed,
+            with the reason it closed as the ``__cause__``.
+        """
+        self._check_not_closed()
+        if self._channel.is_open:
+            return
+        wrapper = self._wrapper
+        if not (wrapper._connection.is_open and
+                wrapper._publish_gate.accepts_publishes()):
+            raise ConnectionWrongStateError('connection is closing or closed')
+        try:
+            self._channel._raise_if_not_open()
+        except ChannelWrongStateError as error:
+            raise error from self._channel._closing_reason
 
     @staticmethod
     def _safe_dispatch(label, callback, *args) -> None:
@@ -1207,11 +1244,20 @@ class Channel:
             scheduled.
         :raises pika.exceptions.ConnectionWrongStateError: while [`Connection.close`][pika.adapters.thread_safe_connection.Connection.close] is in
             progress, as its documentation describes. After the close, the close reason is raised.
+        :raises pika.exceptions.ChannelWrongStateError: if the channel is closing or closed while the
+            connection stays open, with the reason it closed as the ``__cause__``. On an IOLoop
+            thread, such as in an `add_callback_threadsafe` callback, the publish is logged and
+            dropped instead. A publish accepted just before the broker closes the channel is also
+            dropped, which only publisher confirms can detect.
         """
         if on_publish is not None:
             validators.require_callback(on_publish, 'on_publish')
 
-        self._check_not_closed()
+        # On an IOLoop thread a closed channel is only logged: raising out of an
+        # `add_callback_threadsafe` callback would end that thread's connection.
+        on_ioloop = _on_an_ioloop_thread()
+        check = self._check_not_closed if on_ioloop else self._check_can_publish
+        check()
 
         # Marshal in the caller's thread: an error on the IOLoop thread can only be logged, and the
         # IOLoop would encode whatever the caller's objects hold by the time it runs (#1827).
@@ -1224,9 +1270,16 @@ class Channel:
                           wait=threading.current_thread()
                           is not wrapper._ioloop_thread,
                           owner=_pool_owner_gate(),
-                          held=not _on_an_ioloop_thread()):
+                          held=not on_ioloop):
             self._check_not_closed()
             raise ConnectionWrongStateError('connection is closing or closed')
+        if not on_ioloop and not self._channel.is_open:
+            # The channel may have closed while this publish waited at the gate.
+            try:
+                self._check_can_publish()
+            except BaseException:
+                gate.withdraw(nbytes)
+                raise
 
         def _publish() -> None:
             try:

@@ -18,7 +18,7 @@ import uuid
 
 import pika
 from pika.adapters.thread_safe_connection import Channel, Connection
-from pika.exceptions import AMQPConnectionError
+from pika.exceptions import AMQPConnectionError, ChannelClosedByBroker, ChannelWrongStateError
 from tests.misc.forward_server import ForwardServer
 from tests.misc.test_utils import retry_assertion, safe_close
 
@@ -125,6 +125,50 @@ class TestBasicLifecycle(ThreadSafeTestCaseBase):
 
         conn.close()
         self.assertTrue(conn.is_closed)
+
+
+class TestPublishOnAClosedChannel(ThreadSafeTestCaseBase):
+
+    def _broker_closed_channel(self, conn):
+        ch = conn.channel()
+        ch.basic_publish(exchange=self._unique_queue(),
+                         routing_key='',
+                         body=b'closes the channel with 404')
+
+        @retry_assertion(BLOCKING_CALL_TIMEOUT)
+        def closed():
+            self.assertTrue(ch.is_closed)
+
+        closed()
+        return ch
+
+    def test_raises_with_the_brokers_reason(self):
+        conn = self._connect()
+        ch = self._broker_closed_channel(conn)
+        with self.assertRaises(ChannelWrongStateError) as ctx:
+            ch.basic_publish(exchange='', routing_key='q', body=b'x')
+        self.assertIsInstance(ctx.exception.__cause__, ChannelClosedByBroker)
+        self.assertEqual(ctx.exception.__cause__.reply_code, 404)
+        self.assertTrue(conn.is_open)
+
+    def test_raises_after_the_application_closes_the_channel(self):
+        ch = self._connect().channel()
+        ch.close()
+        with self.assertRaises(ChannelWrongStateError):
+            ch.basic_publish(exchange='', routing_key='q', body=b'x')
+
+    def test_from_the_ioloop_thread_leaves_the_connection_open(self):
+        conn = self._connect()
+        ch = self._broker_closed_channel(conn)
+        published = threading.Event()
+
+        def publish():
+            ch.basic_publish(exchange='', routing_key='q', body=b'x')
+            published.set()
+
+        conn.add_callback_threadsafe(publish)
+        self.assertTrue(published.wait(BLOCKING_CALL_TIMEOUT))
+        self.assertTrue(conn.channel().is_open)
 
 
 class TestConfirmCallbackValidation(ThreadSafeTestCaseBase):
