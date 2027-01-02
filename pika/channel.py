@@ -134,6 +134,9 @@ class Channel:
         # (most likely connection failure).
         self._closing_reason = None  # type: None | Exception
 
+        # True once we answer the broker's Channel.Close, which frees the channel on its side.
+        self._close_ok_sent = False
+
         # opaque cookie value set by wrapper layer (e.g., BlockingConnection)
         # via _set_cookie
         self._cookie: object = None
@@ -479,15 +482,21 @@ class Channel:
             ...,
             Any] | None = self._on_eventok if callback is None else callback
 
-        self._rpc(
-            spec.Basic.Consume(queue=queue,
-                               consumer_tag=consumer_tag,
-                               no_ack=auto_ack,
-                               exclusive=exclusive,
-                               arguments=arguments or {}), rpc_callback,
-            [(spec.Basic.ConsumeOk, {
-                'consumer_tag': consumer_tag
-            })])
+        try:
+            self._rpc(
+                spec.Basic.Consume(queue=queue,
+                                   consumer_tag=consumer_tag,
+                                   no_ack=auto_ack,
+                                   exclusive=exclusive,
+                                   arguments=arguments or {}), rpc_callback,
+                [(spec.Basic.ConsumeOk, {
+                    'consumer_tag': consumer_tag
+                })])
+        except Exception:
+            # Nothing was sent, so the broker never saw this consumer (#1900).
+            del self._consumers[consumer_tag]
+            self._auto_ack_consumers.discard(consumer_tag)
+            raise
 
         return consumer_tag
 
@@ -894,7 +903,7 @@ class Channel:
 
     def exchange_delete(
             self,
-            exchange: str | None = None,
+            exchange: str | bytes,
             if_unused: bool = False,
             callback: _OnExchangeDeleteCallback | None = None) -> None:
         """
@@ -918,8 +927,8 @@ class Channel:
 
     def exchange_unbind(
             self,
-            destination: str | None = None,
-            source: str | None = None,
+            destination: str | bytes,
+            source: str | bytes,
             routing_key: str = '',
             arguments: dict[str, Any] | None = None,
             callback: _OnExchangeUnbindCallback | None = None) -> None:
@@ -1114,7 +1123,7 @@ class Channel:
 
     def queue_unbind(self,
                      queue: str,
-                     exchange: str | None = None,
+                     exchange: str | bytes,
                      routing_key: str | None = None,
                      arguments: dict[str, Any] | None = None,
                      callback: _OnQueueUnbindCallback | None = None) -> None:
@@ -1396,6 +1405,7 @@ class Channel:
 
         # AMQP 0.9.1 requires CloseOk response to Channel.Close;
         self._send_method(spec.Channel.CloseOk())
+        self._close_ok_sent = True
 
         # Save the details, possibly overriding user-provided values if
         # user-initiated close is pending (in which case they will be provided

@@ -622,6 +622,68 @@ class WriteVersionTests(unittest.TestCase):
                 release.write_version('1.5.0a1')
 
 
+class NotesVersionTests(unittest.TestCase):
+    """The preamble's notes must be for the version being released (#1927)."""
+
+    def _preamble(self, stack, text):
+        root = _fixture_root(stack)
+        (root / release.PREAMBLE).write_text(text)
+
+    def test_notes_for_the_version_pass(self):
+        for version in ('1.6.0', '1.6.0b1', '1.6.0rc2'):
+            with contextlib.ExitStack() as stack, self.subTest(version=version):
+                self._preamble(stack, 'x\n\n## Upgrading to 1.6.0\n\nNotes.\n')
+                self.assertEqual(release.notes_version_problem(version), '')
+
+    def test_notes_left_from_the_previous_release_fail(self):
+        with contextlib.ExitStack() as stack:
+            self._preamble(stack, '## Upgrading to 1.5.2\n\nNotes.\n')
+            problem = release.notes_version_problem('1.6.0')
+        self.assertIn('the notes for 1.5.2, not for 1.6.0', problem)
+
+    def test_notes_named_for_the_prerelease_itself_pass(self):
+        with contextlib.ExitStack() as stack:
+            self._preamble(stack, '## Upgrading to 1.6.0b1\n\nNotes.\n')
+            self.assertEqual(release.notes_version_problem('1.6.0b1'), '')
+
+    def test_an_old_section_kept_below_the_new_one_fails(self):
+        with contextlib.ExitStack() as stack:
+            self._preamble(
+                stack, '## Upgrading to 1.6.0\n\nNew.\n\n'
+                '## Upgrading to 1.5.2\n\nOld.\n')
+            self.assertIn('the notes for 1.5.2',
+                          release.notes_version_problem('1.6.0'))
+
+    def test_notes_without_a_versioned_heading_fail(self):
+        with contextlib.ExitStack() as stack:
+            self._preamble(stack, '## Upgrading\n\nNotes.\n')
+            self.assertIn('heading', release.notes_version_problem('1.6.0'))
+
+    def test_an_absent_or_empty_preamble_passes(self):
+        with contextlib.ExitStack() as stack:
+            root = _fixture_root(stack)
+            self.assertEqual(release.notes_version_problem('1.6.0'), '')
+            (root / release.PREAMBLE).unlink()
+            self.assertEqual(release.notes_version_problem('1.6.0'), '')
+
+    def test_readiness_reports_stale_notes(self):
+        with contextlib.ExitStack() as stack:
+            root = _fixture_root(stack)
+            (root / 'HISTORY.md').write_text(
+                '# Changelog\n\n## Upgrading to 1.4.4\n\n'
+                'Notes.\n\n## [1.5.0](x) (2026)\n')
+            (root /
+             release.PREAMBLE).write_text('## Upgrading to 1.4.4\n\nNotes.\n')
+            stack.enter_context(
+                mock.patch.object(release, 'previous_release', lambda: '1.4.4'))
+            stack.enter_context(
+                mock.patch.object(release.tag_release, 'on_pypi',
+                                  lambda v: False))
+            problems = release.readiness('1.5.0')
+        self.assertTrue(any('the notes for 1.4.4' in p for p in problems),
+                        problems)
+
+
 class NotesAgreeTests(unittest.TestCase):
     """`HISTORY.md` and the release-notes preamble are a pair."""
 
