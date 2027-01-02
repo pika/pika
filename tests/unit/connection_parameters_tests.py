@@ -560,6 +560,16 @@ class ParametersTests(ParametersTestsBase):
         params.stack_timeout = 5.0
         self.assertEqual(params.stack_timeout, 5.0)
 
+    def test_int_parameters_reject_bool(self):
+        params = connection.Parameters()
+        # bool subclasses int; True must not silently become 1, as with port
+        for name in ('channel_max', 'connection_attempts', 'frame_max',
+                     'heartbeat'):
+            for value in (True, False):
+                with self.subTest(name=name, value=value), \
+                        self.assertRaises(TypeError):
+                    setattr(params, name, value)
+
     def test_ssl_options(self):
         params = connection.Parameters()
 
