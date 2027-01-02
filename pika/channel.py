@@ -134,6 +134,9 @@ class Channel:
         # (most likely connection failure).
         self._closing_reason = None  # type: None | Exception
 
+        # True once we answer the broker's Channel.Close, which frees the channel on its side.
+        self._close_ok_sent = False
+
         # opaque cookie value set by wrapper layer (e.g., BlockingConnection)
         # via _set_cookie
         self._cookie: object = None
@@ -479,15 +482,21 @@ class Channel:
             ...,
             Any] | None = self._on_eventok if callback is None else callback
 
-        self._rpc(
-            spec.Basic.Consume(queue=queue,
-                               consumer_tag=consumer_tag,
-                               no_ack=auto_ack,
-                               exclusive=exclusive,
-                               arguments=arguments or {}), rpc_callback,
-            [(spec.Basic.ConsumeOk, {
-                'consumer_tag': consumer_tag
-            })])
+        try:
+            self._rpc(
+                spec.Basic.Consume(queue=queue,
+                                   consumer_tag=consumer_tag,
+                                   no_ack=auto_ack,
+                                   exclusive=exclusive,
+                                   arguments=arguments or {}), rpc_callback,
+                [(spec.Basic.ConsumeOk, {
+                    'consumer_tag': consumer_tag
+                })])
+        except Exception:
+            # Nothing was sent, so the broker never saw this consumer (#1900).
+            del self._consumers[consumer_tag]
+            self._auto_ack_consumers.discard(consumer_tag)
+            raise
 
         return consumer_tag
 
@@ -784,6 +793,18 @@ class Channel:
             an additional one. Only the most recently registered callback
             receives ``Basic.Ack``/``Basic.Nack`` notifications.
         """
+        self._select_confirms(ack_nack_callback, callback)
+
+    def _select_confirms(self,
+                         ack_nack_callback: _OnAckNackCallback,
+                         callback: _OnConfirmDeliveryCallback | None,
+                         on_sent: Callable[[], None] | None = None) -> None:
+        """
+        Do the work of `confirm_delivery`, calling *on_sent* once Confirm.Select is written.
+
+        The Select waits behind any synchronous RPC still awaiting its reply, while publishes do
+        not, so the broker numbers delivery tags from the publish after *on_sent* runs.
+        """
         if not callable(ack_nack_callback):
             # confirm_deliver requires a callback; it's meaningless
             # without a user callback to receive Basic.Ack/Basic.Nack notifications
@@ -814,7 +835,7 @@ class Channel:
         self._on_ack_nack_callback = ack_nack_callback
 
         self._rpc(spec.Confirm.Select(nowait), callback,
-                  [spec.Confirm.SelectOk] if not nowait else [])
+                  [spec.Confirm.SelectOk] if not nowait else [], on_sent)
 
     @property
     def consumer_tags(self) -> list[str]:
@@ -900,7 +921,7 @@ class Channel:
 
     def exchange_delete(
             self,
-            exchange: str | None = None,
+            exchange: str | bytes,
             if_unused: bool = False,
             callback: _OnExchangeDeleteCallback | None = None) -> None:
         """
@@ -924,8 +945,8 @@ class Channel:
 
     def exchange_unbind(
             self,
-            destination: str | None = None,
-            source: str | None = None,
+            destination: str | bytes,
+            source: str | bytes,
             routing_key: str = '',
             arguments: dict[str, Any] | None = None,
             callback: _OnExchangeUnbindCallback | None = None) -> None:
@@ -1120,7 +1141,7 @@ class Channel:
 
     def queue_unbind(self,
                      queue: str,
-                     exchange: str | None = None,
+                     exchange: str | bytes,
                      routing_key: str | None = None,
                      arguments: dict[str, Any] | None = None,
                      callback: _OnQueueUnbindCallback | None = None) -> None:
@@ -1402,6 +1423,7 @@ class Channel:
 
         # AMQP 0.9.1 requires CloseOk response to Channel.Close;
         self._send_method(spec.Channel.CloseOk())
+        self._close_ok_sent = True
 
         # Save the details, possibly overriding user-provided values if
         # user-initiated close is pending (in which case they will be provided
@@ -1651,14 +1673,13 @@ class Channel:
             else:
                 LOGGER.debug('Ignoring drained blocked method: %s', method)
 
-    def _rpc(
-        self,
-        method: amqp_object.Method,
-        callback: Callable[..., Any] | None = None,
-        acceptable_replies: Sequence[type[amqp_object.Method] |
-                                     tuple[type[amqp_object.Method],
-                                           dict[str, Any]]] | None = None
-    ) -> None:
+    def _rpc(self,
+             method: amqp_object.Method,
+             callback: Callable[..., Any] | None = None,
+             acceptable_replies: Sequence[type[amqp_object.Method] |
+                                          tuple[type[amqp_object.Method],
+                                                dict[str, Any]]] | None = None,
+             on_sent: Callable[[], None] | None = None) -> None:
         """
         Make a synchronous channel RPC call for a synchronous method frame.
 
@@ -1676,6 +1697,8 @@ class Channel:
         :param callback: The callback for the RPC response
         :param acceptable_replies: A (possibly empty) sequence of
             replies this RPC call expects or None
+        :param on_sent: Called once *method* is written, which for an enqueued request is when
+            `_on_synchronous_complete` sends it; it must not raise, since the frame is already sent
         """
         assert method.synchronous, (
             f'Only synchronous-capable methods may be used with _rpc: {method!r}'
@@ -1701,10 +1724,13 @@ class Channel:
 
         # If the channel is blocking, add subsequent commands to our stack
         if self._blocking:
+            # Raise an encode error here; sent later, it would abort the connection (#1899).
+            method.encode()
             LOGGER.debug(
                 'Already in blocking state, so enqueueing method %s; '
                 'acceptable_replies=%r', method, acceptable_replies)
-            self._blocked.append([method, callback, acceptable_replies])
+            self._blocked.append(
+                [method, callback, acceptable_replies, on_sent])
             return
 
         # Note: _send_method can throw exceptions if there are framing errors
@@ -1712,6 +1738,8 @@ class Channel:
         # from being set if an exception is thrown. This also prevents
         # acceptable_replies registering callbacks when exceptions are thrown
         self._send_method(method)
+        if on_sent is not None:
+            on_sent()
 
         # If acceptable replies are set, add callbacks
         if acceptable_replies:

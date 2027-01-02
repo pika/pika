@@ -25,7 +25,12 @@ all_endpoints = [node1, node2, node3]
 def consume():
     random.shuffle(all_endpoints)
     connection = pika.BlockingConnection(all_endpoints)
-    channel = connection.channel()
+    try:
+        channel = connection.channel()
+    ## NoFreeChannels is an AMQPConnectionError, but reconnecting will not help.
+    except pika.exceptions.NoFreeChannels as exc:
+        connection.close()
+        raise RuntimeError('channel_max reached') from exc
     channel.basic_qos(prefetch_count=1)
 
     ## The queue stays non-durable on purpose, which is the point of the
