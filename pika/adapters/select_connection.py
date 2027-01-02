@@ -120,27 +120,35 @@ class SelectConnection(BaseConnection):
         :param workflow: Optional connection workflow instance to use; if None,
             a default workflow will be created
         """
-        nbio = SelectorIOServicesAdapter(custom_ioloop or IOLoop())
+        own_ioloop = None
+        if not custom_ioloop:
+            custom_ioloop = own_ioloop = IOLoop()
+        try:
+            nbio = SelectorIOServicesAdapter(custom_ioloop)
 
-        def connection_factory(params) -> SelectConnection:
-            """
-            Connection factory.
+            def connection_factory(params) -> SelectConnection:
+                """
+                Connection factory.
 
-            :param params: Connection parameters
-            """
-            if params is None:
-                raise ValueError('Expected pika.connection.Parameters '
-                                 'instance, but got None in params arg.')
-            return cls(parameters=params,
-                       custom_ioloop=nbio,
-                       internal_connection_workflow=False)
+                :param params: Connection parameters
+                """
+                if params is None:
+                    raise ValueError('Expected pika.connection.Parameters '
+                                     'instance, but got None in params arg.')
+                return cls(parameters=params,
+                           custom_ioloop=nbio,
+                           internal_connection_workflow=False)
 
-        return cls._start_connection_workflow(
-            connection_configs=connection_configs,
-            connection_factory=connection_factory,
-            nbio=nbio,
-            workflow=workflow,
-            on_done=on_done)
+            return cls._start_connection_workflow(
+                connection_configs=connection_configs,
+                connection_factory=connection_factory,
+                nbio=nbio,
+                workflow=workflow,
+                on_done=on_done)
+        except BaseException:
+            if own_ioloop is not None:
+                own_ioloop.close()
+            raise
 
     def _get_write_buffer_size(self) -> int:
         """

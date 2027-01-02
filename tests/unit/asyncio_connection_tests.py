@@ -5,7 +5,12 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from pika.adapters.asyncio_connection import _AsyncioIOServicesAdapter
+from pika import ConnectionParameters
+from pika.adapters import asyncio_connection
+from pika.adapters.asyncio_connection import (
+    AsyncioConnection,
+    _AsyncioIOServicesAdapter,
+)
 from tests.base.asyncio_loop import new_pika_asyncio_loop
 
 
@@ -111,3 +116,101 @@ class AsyncioIOServicesAdapterLoopInitTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertIsInstance(results[0], asyncio.SelectorEventLoop)
         results[0].close()
+
+
+class AsyncioConnectionConstructionTests(unittest.TestCase):
+    """Tests for event loop cleanup when AsyncioConnection setup raises."""
+
+    def test_failed_init_closes_event_loop_it_created(self):
+        created = []
+        real_adapter = asyncio_connection._AsyncioIOServicesAdapter
+
+        def recording_adapter(*args, **kwargs):
+            adapter = real_adapter(*args, **kwargs)
+            created.append(adapter.get_native_ioloop())
+            return adapter
+
+        with patch.object(
+                asyncio_connection,
+                '_AsyncioIOServicesAdapter',
+                side_effect=recording_adapter), self.assertRaises(ValueError):
+            AsyncioConnection('localhost')
+
+        self.assertEqual(len(created), 1)
+        try:
+            self.assertTrue(created[0].is_closed())
+        finally:
+            if not created[0].is_closed():
+                created[0].close()
+
+    def test_failed_init_leaves_custom_loop_open(self):
+        loop = new_pika_asyncio_loop()
+        self.addCleanup(loop.close)
+        with self.assertRaises(ValueError):
+            AsyncioConnection('localhost', custom_ioloop=loop)
+        self.assertFalse(loop.is_closed())
+
+    def test_failed_init_leaves_running_loop_open(self):
+        loop = new_pika_asyncio_loop()
+        self.addCleanup(loop.close)
+
+        async def _run():
+            with self.assertRaises(ValueError):
+                AsyncioConnection('localhost')
+
+        loop.run_until_complete(_run())
+        self.assertFalse(loop.is_closed())
+
+    def test_create_connection_closes_event_loop_it_created_when_setup_raises(
+            self):
+        cases = [
+            (ConnectionParameters(), TypeError),
+            ([], ValueError),
+        ]
+        for configs, exc_type in cases:
+            with self.subTest(configs=configs):
+                created = []
+                real_adapter = asyncio_connection._AsyncioIOServicesAdapter
+
+                def recording_adapter(*args,
+                                      collected=created,
+                                      factory=real_adapter,
+                                      **kwargs):
+                    adapter = factory(*args, **kwargs)
+                    collected.append(adapter.get_native_ioloop())
+                    return adapter
+
+                with patch.object(
+                        asyncio_connection,
+                        '_AsyncioIOServicesAdapter',
+                        side_effect=recording_adapter), self.assertRaises(
+                            exc_type):
+                    AsyncioConnection.create_connection(configs,
+                                                        lambda _result: None)
+
+                self.assertEqual(len(created), 1)
+                try:
+                    self.assertTrue(created[0].is_closed())
+                finally:
+                    if not created[0].is_closed():
+                        created[0].close()
+
+    def test_create_connection_leaves_custom_loop_open_when_setup_raises(self):
+        loop = new_pika_asyncio_loop()
+        self.addCleanup(loop.close)
+        with self.assertRaises(ValueError):
+            AsyncioConnection.create_connection([],
+                                                lambda _result: None,
+                                                custom_ioloop=loop)
+        self.assertFalse(loop.is_closed())
+
+    def test_create_connection_leaves_running_loop_open_when_setup_raises(self):
+        loop = new_pika_asyncio_loop()
+        self.addCleanup(loop.close)
+
+        async def _run():
+            with self.assertRaises(ValueError):
+                AsyncioConnection.create_connection([], lambda _result: None)
+
+        loop.run_until_complete(_run())
+        self.assertFalse(loop.is_closed())
