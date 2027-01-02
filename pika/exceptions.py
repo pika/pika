@@ -97,6 +97,8 @@ class AuthenticationError(AMQPConnectionError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 1:
+            return super().__repr__()
         return (
             f'{self.__class__.__name__}: Server and client could not negotiate use of the {self.args[0]} '
             f'authentication mechanism{self._host_port_suffix()}')
@@ -277,6 +279,8 @@ class DuplicateConsumerTag(AMQPChannelError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 1:
+            return super().__repr__()
         return (
             f'{self.__class__.__name__}: The consumer tag specified already exists for this '
             f'channel: {self.args[0]}')
@@ -341,6 +345,8 @@ class InvalidChannelNumber(AMQPError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 1:
+            return super().__repr__()
         return f'{self.__class__.__name__}: An invalid channel number has been specified: {self.args[0]}'
 
 
@@ -355,6 +361,8 @@ class UnexpectedFrameError(ProtocolSyntaxError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 1:
+            return super().__repr__()
         return f'{self.__class__.__name__}: Received a frame out of sequence: {self.args[0]!r}'
 
 
@@ -362,6 +370,8 @@ class ProtocolVersionMismatch(ProtocolSyntaxError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 2:
+            return super().__repr__()
         return f'{self.__class__.__name__}: Protocol versions did not match: {self.args[0]!r} vs {self.args[1]!r}'
 
 
@@ -370,6 +380,8 @@ class FrameTooLargeError(AMQPConnectionError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 2:
+            return super().__repr__()
         return (
             f'{self.__class__.__name__}: Received a frame with a {self.args[0]}-byte payload, above '
             f'the limit of {self.args[1]} bytes{self._host_port_suffix()}')
@@ -380,6 +392,8 @@ class MessageBodyTooLargeError(AMQPConnectionError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 2:
+            return super().__repr__()
         return (
             f'{self.__class__.__name__}: Received a message with a {self.args[0]}-byte body, '
             f'above the max_inbound_message_body_size of {self.args[1]} bytes'
@@ -390,6 +404,8 @@ class BodyTooLongError(ProtocolSyntaxError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 2:
+            return super().__repr__()
         return (
             f'{self.__class__.__name__}: Received too many bytes for a message delivery: '
             f'Received {self.args[0]}, expected {self.args[1]}')
@@ -399,6 +415,8 @@ class InvalidFrameError(ProtocolSyntaxError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 1:
+            return super().__repr__()
         return f'{self.__class__.__name__}: Invalid frame received: {self.args[0]!r}'
 
 
@@ -406,6 +424,8 @@ class InvalidFieldTypeException(ProtocolSyntaxError):
 
     @override
     def __repr__(self) -> str:
+        if len(self.args) < 1:
+            return super().__repr__()
         return f'{self.__class__.__name__}: Unsupported field kind {self.args[0]}'
 
 

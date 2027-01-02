@@ -85,6 +85,21 @@ class ReturnedMessageLikeTests(unittest.TestCase):
 
 class ExceptionTests(unittest.TestCase):
 
+    def test_repr_of_an_instance_built_with_too_few_args(self):
+        for cls, count in ((exceptions.AuthenticationError,
+                            1), (exceptions.DuplicateConsumerTag,
+                                 1), (exceptions.InvalidChannelNumber,
+                                      1), (exceptions.UnexpectedFrameError, 1),
+                           (exceptions.ProtocolVersionMismatch,
+                            2), (exceptions.FrameTooLargeError,
+                                 2), (exceptions.MessageBodyTooLargeError,
+                                      2), (exceptions.BodyTooLongError, 2),
+                           (exceptions.InvalidFrameError,
+                            1), (exceptions.InvalidFieldTypeException, 1)):
+            for args in (('x',) * n for n in range(count)):
+                with self.subTest(cls=cls.__name__, args=args):
+                    self.assertIn(cls.__name__, repr(cls(*args)))
+
     def test_amqp_connection_error_one_param_repr(self):
         self.assertEqual(repr(exceptions.AMQPConnectionError(10)),
                          'AMQPConnectionError: (10,)')
