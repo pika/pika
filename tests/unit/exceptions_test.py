@@ -85,6 +85,21 @@ class ReturnedMessageLikeTests(unittest.TestCase):
 
 class ExceptionTests(unittest.TestCase):
 
+    def test_repr_of_an_instance_built_with_too_few_args(self):
+        for cls, count in ((exceptions.AuthenticationError,
+                            1), (exceptions.DuplicateConsumerTag,
+                                 1), (exceptions.InvalidChannelNumber,
+                                      1), (exceptions.UnexpectedFrameError, 1),
+                           (exceptions.ProtocolVersionMismatch,
+                            2), (exceptions.FrameTooLargeError,
+                                 2), (exceptions.MessageBodyTooLargeError,
+                                      2), (exceptions.BodyTooLongError, 2),
+                           (exceptions.InvalidFrameError,
+                            1), (exceptions.InvalidFieldTypeException, 1)):
+            for args in (('x',) * n for n in range(count)):
+                with self.subTest(cls=cls.__name__, args=args):
+                    self.assertIn(cls.__name__, repr(cls(*args)))
+
     def test_amqp_connection_error_one_param_repr(self):
         self.assertEqual(repr(exceptions.AMQPConnectionError(10)),
                          'AMQPConnectionError: (10,)')
@@ -265,6 +280,15 @@ class ExceptionTests(unittest.TestCase):
         self.assertEqual(
             repr(exceptions.NoFreeChannels()),
             'NoFreeChannels: The connection has run out of free channels')
+        self.assertEqual(repr(exceptions.NoFreeChannels('2 of 2 in use')),
+                         'NoFreeChannels: 2 of 2 in use')
+        self.assertEqual(repr(exceptions.NoFreeChannels('a', 'b')),
+                         "NoFreeChannels: ('a', 'b')")
+
+    def test_no_free_channels_str_is_not_empty(self):
+        self.assertEqual(str(exceptions.NoFreeChannels()),
+                         'The connection has run out of free channels')
+        self.assertEqual(str(exceptions.NoFreeChannels('2 of 2')), '2 of 2')
 
     def test_connection_wrong_state_error_repr_no_args(self):
         self.assertEqual(

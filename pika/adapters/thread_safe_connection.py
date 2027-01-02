@@ -91,6 +91,15 @@ def _remaining(deadline: float | None) -> float | None:
     return max(0.0, deadline - time.monotonic())
 
 
+def _close_budget(timeout: float | None) -> float | None:
+    """Return *timeout* as `validators.wait_timeout` does, but read NaN as no budget."""
+    # Never refuse: `abort` swallows what `close` raises, which would leave the connection open.
+    try:
+        return validators.wait_timeout('timeout', timeout)
+    except ValueError:
+        return 0.0
+
+
 def _validate_shutdown_drain_timeout(drain_timeout: float) -> float:
     """
     Validate a public shutdown drain timeout.
@@ -1113,6 +1122,7 @@ class Channel:
         :raises TimeoutError: if *timeout* expires.
         :raises Exception: if the connection or channel closes first.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         ready, error = self._register_waiter()
         result: list[_R] = []
 
@@ -1131,8 +1141,9 @@ class Channel:
                 self._channel.add_on_close_callback(_on_chan_close)
                 send(_on_ok)
             except Exception as exc:
-                error[0] = exc
-                ready.set()
+                if not ready.is_set():  # See _on_connection_closed.
+                    error[0] = exc
+                    ready.set()
                 return
             # The frame is on the wire.  Run the post-send hook separately: if
             # send delivered its response synchronously (result and
@@ -1382,6 +1393,7 @@ class Channel:
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         ready, error = self._register_waiter()
         result = [None, None, None]
 
@@ -1414,8 +1426,9 @@ class Channel:
                     auto_ack=auto_ack,
                 )
             except Exception as exc:
-                error[0] = exc
-                ready.set()
+                if not ready.is_set():  # See _on_connection_closed.
+                    error[0] = exc
+                    ready.set()
 
         self._wrapper._schedule_unchecked(_get)
 
@@ -1592,6 +1605,7 @@ class Channel:
         :raises Exception: if the connection is closed before the response arrives.
         :raises TimeoutError: if *timeout* expires before the response arrives.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         validators.require_callback(ack_nack_callback, 'ack_nack_callback')
 
         with self._confirm_lock:
@@ -1845,7 +1859,7 @@ class Channel:
     def queue_unbind(
         self,
         queue,
-        exchange=None,
+        exchange: str | bytes,
         routing_key=None,
         arguments=None,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
@@ -1971,8 +1985,8 @@ class Channel:
 
     def exchange_unbind(
         self,
-        destination,
-        source,
+        destination: str | bytes,
+        source: str | bytes,
         routing_key: str = '',
         arguments=None,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
@@ -2006,7 +2020,7 @@ class Channel:
 
     def exchange_delete(
         self,
-        exchange=None,
+        exchange: str | bytes,
         if_unused: bool = False,
         timeout: float | None = DEFAULT_RPC_TIMEOUT
     ) -> frame.Method[spec.Exchange.DeleteOk]:
@@ -2065,6 +2079,7 @@ class Channel:
         :raises Exception: if the connection is closed or the channel is closed by the broker rather
             than by this client.
         """
+        timeout = _close_budget(timeout)
         deadline = None if timeout is None else time.monotonic() + timeout
         # Registered before the quiesce below, so a connection that is already
         # gone raises here rather than after a pointless cancel-and-drain, and
@@ -2285,6 +2300,7 @@ class Connection:
             work_queue_put_timeout: float = DEFAULT_WORK_QUEUE_PUT_TIMEOUT,
             shutdown_drain_timeout: float = DEFAULT_SHUTDOWN_DRAIN_TIMEOUT
     ) -> None:
+        timeout = validators.wait_timeout('timeout', timeout)
         self._user_on_open_error_callback = on_open_error_callback
         self._user_on_close_callback = on_close_callback
         self._work_queue_maxsize = work_queue_maxsize
@@ -2353,19 +2369,22 @@ class Connection:
                         f'IOLoop thread ended by {type(exc).__name__}')
                     reason.__cause__ = exc
                 try:
-                    if isinstance(exc, Exception):
-                        LOGGER.exception('IOLoop thread crashed')
                     # Recording the reason closes the gate, so a publisher it releases raises
-                    # the reason (#1881).
+                    # the reason (#1881). It precedes the log so a failing handler cannot skip it.
                     with self._channel_waiters_lock:
                         if self._closed_reason is None:
                             self._record_closed_reason(reason)
+                    if isinstance(exc, Exception):
+                        LOGGER.exception('IOLoop thread crashed')
                 except Exception:
                     # Waking every waiter and re-raising `exc` matter more (#1884).
-                    LOGGER.exception('Failed to record the IOLoop close reason')
+                    with contextlib.suppress(Exception):
+                        LOGGER.exception(
+                            'Failed to record the IOLoop close reason')
                 with self._channel_waiters_lock:
                     for evt, err in self._blocking_waiters:
-                        if err[0] is None:
+                        # See _on_connection_closed.
+                        if not evt.is_set() and err[0] is None:
                             err[0] = self._closed_reason or reason
                         evt.set()
                     self._blocking_waiters.clear()
@@ -2390,17 +2409,16 @@ class Connection:
         self._ioloop_thread._pika_ioloop = True  # type: ignore[attr-defined]
         self._ioloop_thread.start()
 
-        # Block the calling thread until the connection is open or fails.
-        if not self._connected_event.wait(timeout=timeout):
-            self._connect_error = TimeoutError(
-                f'connection attempt timed out after {timeout} seconds')
+        try:
+            if not self._connected_event.wait(timeout=timeout):
+                raise TimeoutError(
+                    f'connection attempt timed out after {timeout} seconds')
+        except BaseException:
+            # Even if the handshake just succeeded, the caller won't get the connection.
             self._connection.ioloop.add_callback_threadsafe(
                 self._connection.ioloop.stop)
-            # Wait for the IOLoop thread to exit so it can shut down the
-            # consumer and connection pools before we raise.  Otherwise
-            # those pools' worker threads outlive __init__.
             self._ioloop_thread.join(timeout=timeout)
-            raise self._connect_error
+            raise
         if self._connect_error is not None:
             # IOLoop thread already exited (open-error path stops the
             # IOLoop) but its cleanup tail may still be running; wait
@@ -2430,9 +2448,13 @@ class Connection:
         # if a pool worker is mid-callback).
         self._connection.ioloop.stop()
         with self._channel_waiters_lock:
-            self._record_closed_reason(reason)
+            # A forced close may have recorded its reason first; that one stands (#1959).
+            if self._closed_reason is None:
+                self._record_closed_reason(reason)
+            # A set event is a finished wait: its result or error stands (#1913).
             for evt, err in self._blocking_waiters:
-                err[0] = reason
+                if not evt.is_set():
+                    err[0] = self._closed_reason
                 evt.set()
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
@@ -2593,6 +2615,7 @@ class Connection:
         :raises NoFreeChannels: if opening it would exceed the negotiated `channel_max`.
         :raises TimeoutError: if *timeout* expires before the channel opens.
         """
+        timeout = validators.wait_timeout('timeout', timeout)
         ready = threading.Event()
         result: list[pika.channel.Channel] = []
         error: list[BaseException | None] = [None]
@@ -2612,8 +2635,9 @@ class Connection:
             try:
                 self._connection.channel(on_open_callback=_on_open)
             except Exception as exc:
-                error[0] = exc
-                ready.set()
+                if not ready.is_set():  # See _on_connection_closed.
+                    error[0] = exc
+                    ready.set()
 
         self._connection.ioloop.add_callback_threadsafe(_open)
 
@@ -2704,6 +2728,7 @@ class Connection:
             is enforced asynchronously without blocking the worker, and the queued callbacks are not
             run first, since a worker cannot wait for its own queue.
         """
+        timeout = _close_budget(timeout)
         if threading.current_thread() is self._ioloop_thread:
             # The IOLoop cannot wait for the publishers it would have to drain.
             self._publish_gate.start_closing()
@@ -2848,7 +2873,8 @@ class Connection:
                 Exception('connection force-closed: ' +
                           (reason or 'broker did not respond to close')))
             for event, error in self._blocking_waiters:
-                if error[0] is None:
+                # See _on_connection_closed.
+                if not event.is_set() and error[0] is None:
                     error[0] = self._closed_reason
                 event.set()
             self._blocking_waiters.clear()
