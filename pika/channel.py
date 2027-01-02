@@ -5,6 +5,7 @@ behaviors for an AMQP Channel.
 from __future__ import annotations
 
 import functools
+import io
 import logging
 import uuid
 from collections import deque
@@ -1802,7 +1803,8 @@ class ContentFrameAssembler:
         self._method_frame: frame.Method | None = None
         self._header_frame: frame.Header | None = None
         self._seen_so_far = 0
-        self._body_fragments: list[bytes] = []
+        self._body: bytes | io.BytesIO | None = None
+        self._body_capacity = 0
 
     def process(
         self, frame_value: frame.Frame
@@ -1835,8 +1837,15 @@ class ContentFrameAssembler:
         """Invoked when all of the message has been received."""
         assert self._method_frame is not None
         assert self._header_frame is not None
-        content = (self._method_frame, self._header_frame,
-                   b''.join(self._body_fragments))
+        if self._body is None:
+            body = b''
+        elif isinstance(self._body, bytes):
+            body = self._body
+        else:
+            # Capacity left from a body a peer abandoned mid-way can exceed this one.
+            self._body.truncate(self._seen_so_far)
+            body = self._body.getvalue()
+        content = (self._method_frame, self._header_frame, body)
         self._reset()
         return content
 
@@ -1852,13 +1861,29 @@ class ContentFrameAssembler:
         :raises: pika.exceptions.BodyTooLongError
         """
         self._seen_so_far += len(body_frame.fragment)
-        self._body_fragments.append(body_frame.fragment)
         assert self._header_frame is not None
-        if self._seen_so_far == self._header_frame.body_size:
-            return self._finish()
         if self._seen_so_far > self._header_frame.body_size:
             raise exceptions.BodyTooLongError(self._seen_so_far,
                                               self._header_frame.body_size)
+        if self._body is None:
+            self._body = body_frame.fragment
+        else:
+            if isinstance(self._body, bytes):
+                first, self._body = self._body, io.BytesIO()
+                self._body.write(first)
+                self._body_capacity = len(first)
+            if self._seen_so_far > self._body_capacity:
+                # Doubling bounds the copies; the cap keeps memory near what arrived, not what the
+                # header claims (GHSA-r5q5).
+                self._body_capacity = min(self._header_frame.body_size,
+                                          2 * self._seen_so_far)
+                position = self._body.tell()
+                self._body.seek(self._body_capacity - 1)
+                self._body.write(b'\0')
+                self._body.seek(position)
+            self._body.write(body_frame.fragment)
+        if self._seen_so_far == self._header_frame.body_size:
+            return self._finish()
         return None
 
     def _reset(self) -> None:
@@ -1866,4 +1891,5 @@ class ContentFrameAssembler:
         self._method_frame = None
         self._header_frame = None
         self._seen_so_far = 0
-        self._body_fragments = []
+        self._body = None
+        self._body_capacity = 0
