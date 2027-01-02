@@ -45,6 +45,24 @@ class _NonFloatNaN:
 numbers.Real.register(_NonFloatNaN)
 
 
+class _NonIntIntegral:
+    """An integer that is a `numbers.Integral` but not an `int`, as numpy's `int64` is."""
+
+    def __init__(self, value):
+        self._value = value
+
+    def __int__(self):
+        return self._value
+
+    __index__ = __int__
+
+    def __lt__(self, other):
+        return self._value < other
+
+
+numbers.Integral.register(_NonIntIntegral)
+
+
 class ChildParameters(connection.Parameters):
 
     def __init__(self, *args, **kwargs):
@@ -239,6 +257,15 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(ValueError):
             params.blocked_connection_timeout = _NonFloatNaN()
 
+        params.blocked_connection_timeout = fractions.Fraction(1, 4)
+        self.assertIs(type(params.blocked_connection_timeout), float)
+
+        for value in (True, False):
+            with self.assertRaises(TypeError):
+                params.blocked_connection_timeout = value
+        with self.assertRaises(ValueError):
+            params.blocked_connection_timeout = 10**400
+
     def test_client_properties_rejects_a_table_it_cannot_encode(self):
         params = connection.Parameters()
         nested = 1
@@ -372,6 +399,10 @@ class ParametersTests(ParametersTestsBase):
         params.heartbeat = 600
         self.assertEqual(params.heartbeat, 600)
 
+        params.heartbeat = _NonIntIntegral(60)
+        self.assertIs(type(params.heartbeat), int)
+        self.assertEqual(params.heartbeat, 60)
+
         with self.assertRaises(TypeError):
             params.heartbeat = 1.5
 
@@ -461,10 +492,16 @@ class ParametersTests(ParametersTestsBase):
         with self.assertRaises(ValueError):
             params.retry_delay = _NonFloatNaN()
 
-        # Large rationals are not NaN; converting one to float would overflow.
-        for value in (10**400, fractions.Fraction(10**400, 3)):
-            params.retry_delay = value
-            self.assertEqual(params.retry_delay, value)
+        params.retry_delay = fractions.Fraction(1, 4)
+        self.assertIs(type(params.retry_delay), float)
+
+        for value in (True, False):
+            with self.assertRaises(TypeError):
+                params.retry_delay = value
+
+        for value in (-1, 10**400, fractions.Fraction(10**400, 3)):
+            with self.assertRaises(ValueError):
+                params.retry_delay = value
 
     def test_socket_timeout(self):
         params = connection.Parameters()
@@ -499,6 +536,13 @@ class ParametersTests(ParametersTestsBase):
         for value in (True, False):
             with self.assertRaises(TypeError):
                 params.socket_timeout = value
+
+    def test_socket_and_stack_timeout_reject_a_value_too_large_for_a_float(
+            self):
+        params = connection.Parameters()
+        for name in ('socket_timeout', 'stack_timeout'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                setattr(params, name, 10**400)
 
     def test_stack_timeout_rejects_nan(self):
         params = connection.Parameters()

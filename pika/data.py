@@ -403,7 +403,7 @@ def decode_table(encoded: bytes,
     :param encoded: The binary encoded data to decode
     :param offset: The starting byte offset
     :raises: pika.exceptions.InvalidFrameError: if tables and arrays nest more than 32 deep, below
-        this table.
+        this table, or a value runs past its declared table or array length.
     """
     return _decode_table(encoded, offset, 0)
 
@@ -421,6 +421,9 @@ def _decode_table(encoded: bytes, offset: int,
         key, offset = decode_short_string(encoded, offset)
         value, offset = _decode_value(encoded, offset, depth + 1)
         result[key] = value
+    if offset != limit:
+        raise exceptions.InvalidFrameError(
+            'field table value runs past the declared table length')
     return result, offset
 
 
@@ -443,7 +446,7 @@ def decode_value(encoded: bytes, offset: int) -> tuple[Any, int]:
         `datetime` can hold decodes to its raw integer seconds.
     :raises: pika.exceptions.InvalidFieldTypeException
     :raises: pika.exceptions.InvalidFrameError: if tables and arrays nest more than 32 deep, below
-        this value.
+        this value, or a value runs past its declared table or array length.
     """
     return _decode_value(encoded, offset, 0)
 
@@ -514,6 +517,9 @@ def _decode_value(encoded: bytes, offset: int, depth: int) -> tuple[Any, int]:
         while offset < offset_end:
             val, offset = _decode_value(encoded, offset, depth + 1)
             value.append(val)
+        if offset != offset_end:
+            raise exceptions.InvalidFrameError(
+                'field array value runs past the declared array length')
 
     elif kind == _FIELD_BYTE_ARRAY:
         length = _PACK_UINT.unpack_from(encoded, offset)[0]
