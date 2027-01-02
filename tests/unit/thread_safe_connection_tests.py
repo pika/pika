@@ -1026,6 +1026,7 @@ class BoundedWorkPoolTests(unittest.TestCase):
         """Work-queue parameters passed to Channel must reach its pool."""
         raw_ch = MagicMock()
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         ch = Channel(raw_ch,
                      wrapper,
                      work_queue_maxsize=7,
@@ -1088,6 +1089,7 @@ class ChannelTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -1241,6 +1243,21 @@ class ChannelTests(unittest.TestCase):
         scheduled_cb()
         raw_ch._publish_marshaled.assert_called_once()
         on_publish.assert_not_called()
+
+    def test_a_publish_queued_behind_a_crash_is_not_sent_or_reported_published(
+            self):
+        ch, raw_ch, wrapper = self._make_channel()
+        ch._next_publish_seq_no = 0
+        tags = []
+        ch.basic_publish(exchange='ex',
+                         routing_key='rk',
+                         body=b'a',
+                         on_publish=tags.append)
+        wrapper._ioloop_crashed = True
+        wrapper._schedule_unchecked.call_args[0][0]()
+        raw_ch._publish_marshaled.assert_not_called()
+        self.assertEqual(tags, [])
+        self.assertEqual(ch._next_publish_seq_no, 0)
 
     def test_on_publish_called_with_delivery_tag_when_confirms_enabled(self):
         """After confirms are armed, on_publish receives monotonically increasing delivery tags
@@ -2008,6 +2025,7 @@ class ConsumerWorkPoolTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2593,6 +2611,7 @@ class BlockingMethodTimeoutTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2767,6 +2786,7 @@ class BlockingRPCPassthroughTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2872,6 +2892,7 @@ class BlockingRPCErrorPathTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -2978,6 +2999,7 @@ class BasicGetTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3071,6 +3093,7 @@ class PerRPCCallbackReleaseTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3172,6 +3195,7 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
         raw_ch.is_closed = False
         raw_ch.is_closing = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3487,6 +3511,7 @@ class CallbackRegistrationFailureTests(unittest.TestCase):
         raw_ch.is_open = True
         raw_ch.is_closed = False
         wrapper = MagicMock()
+        wrapper._ioloop_crashed = False
         wrapper._closed_reason = None
         # A MagicMock would auto-create this as a Mock, which with_traceback()
         # rejects; the real attribute is None until a close reason is recorded.
@@ -3592,13 +3617,22 @@ class _ConnectionHarness:
 
             MockSelectConn.side_effect = fake_init
             MockSelectConn.return_value = mock_conn
-            mock_ioloop.start.side_effect = (lambda: running.wait(timeout=30))
+            started = threading.Event()
+
+            def start():
+                started.set()
+                running.wait(timeout=30)
+
+            mock_ioloop.start.side_effect = start
 
             conn = Connection(
                 parameters='params',
                 on_open_error_callback=on_open_error_callback,
                 on_close_callback=on_close_callback,
             )
+        # `__init__` returns once the connection opens, which can be before the IOLoop thread calls
+        # `start()`; a test that snapshots the loop's calls must not race it.
+        started.wait(timeout=30)
         # The loop is held open rather than allowed to return at once: a
         # connection whose IOLoop thread has exited has had its pools shut
         # down by `_run_ioloop`'s tail, so tests cannot submit to the pools
@@ -4409,6 +4443,103 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         self.assertFalse(mock_conn.is_closed)
         self.assertTrue(conn.is_closed)
 
+    def test_a_crash_closes_the_stream_and_runs_the_close_callback(self):
+        crash = RuntimeError('from a callback')
+        closed = []
+        starts = []
+
+        def start():
+            starts.append(None)
+            if len(starts) == 1:
+                raise crash
+            # The second run completes the close the crash handler began.
+            conn._on_connection_closed(mock_conn, crash)
+            mock_conn.is_closed = True
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn:
+            mock_conn = MagicMock(is_open=True, is_closed=False)
+            mock_conn.is_closing = False
+
+            def fake_init(parameters, on_open_callback, on_open_error_callback,
+                          on_close_callback):
+                on_open_callback(mock_conn)
+                return mock_conn
+
+            MockSelectConn.side_effect = fake_init
+            gate = threading.Event()
+            mock_conn.ioloop.start.side_effect = lambda: (gate.wait(5), start())
+            conn = Connection(
+                parameters='params',
+                on_close_callback=lambda _c, reason: closed.append(reason))
+            gate.set()
+            conn._ioloop_thread.join(timeout=5)
+
+        mock_conn._terminate_stream.assert_called_once_with(crash)
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(closed, [crash])
+        self.assertTrue(conn._ioloop_crashed)
+
+    def test_an_interrupt_while_closing_after_a_crash_is_raised(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        late = KeyboardInterrupt()
+        with self.assertLogs(
+                'pika.adapters.thread_safe_connection',
+                'ERROR'), self.assertRaises(KeyboardInterrupt) as ctx:
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        [RuntimeError('crash'), late])
+        self.assertIs(ctx.exception, late)
+        # Raised as itself, not as a consequence of the crash it interrupted.
+        self.assertTrue(ctx.exception.__suppress_context__)
+        self.assertTrue(conn._connection_pool_shutdown)
+
+    def test_a_crash_during_an_application_close_reports_that_close(self):
+        # As the Java client keeps its first shutdown cause; the crash is still logged.
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn.is_closed = False
+        mock_conn.is_closing = True
+        mock_conn._error = ConnectionClosedByClient(200, 'Normal shutdown')
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'ERROR') as logs:
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        [RuntimeError('crash'), None])
+        self.assertIs(conn._closed_reason, mock_conn._error)
+        mock_conn._terminate_stream.assert_called_once_with(mock_conn._error)
+        self.assertTrue(
+            any('IOLoop thread crashed' in line for line in logs.output))
+
+    def test_a_close_racing_a_crash_leaves_the_crash_as_the_reason(self):
+        closed = []
+        conn, mock_conn, mock_ioloop = self._make_connection(
+            on_close_callback=lambda _c, reason: closed.append(reason))
+        mock_conn.is_closed = False
+        mock_conn.is_closing = False
+        crash = RuntimeError('crash')
+        runs = []
+
+        def start():
+            runs.append(None)
+            if len(runs) == 1:
+                raise crash
+            # The second run: a racing Connection.close's raw close(), then the abort's report.
+            conn._on_connection_closed(
+                mock_conn, ConnectionClosedByClient(200, 'Normal shutdown'))
+
+        with self.assertLogs('pika.adapters.thread_safe_connection', 'ERROR'):
+            self._run_ioloop_body_again(conn, mock_ioloop, start)
+        self.assertIs(conn._closed_reason, crash)
+        self.assertEqual(closed, [crash])
+
+    def test_a_crash_after_the_connection_closed_does_not_close_it_again(self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn.is_closed = True
+        mock_ioloop.start.reset_mock()
+        with self.assertLogs('pika.adapters.thread_safe_connection', 'ERROR'):
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        RuntimeError('crash'))
+        mock_conn._terminate_stream.assert_not_called()
+        self.assertEqual(mock_ioloop.start.call_count, 1)
+
     def test_the_crash_reason_is_the_exception_the_callback_raised(self):
         exc = RuntimeError('from a callback')
         conn, _mock_conn = self._make_connection_with_crashed_ioloop(exc)
@@ -4491,7 +4622,17 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         conn, _mock_conn, mock_ioloop = self._make_connection()
         cb = MagicMock()
         conn.add_callback_threadsafe(cb)
-        mock_ioloop.add_callback_threadsafe.assert_called_once_with(cb)
+        mock_ioloop.add_callback_threadsafe.assert_called_once()
+        mock_ioloop.add_callback_threadsafe.call_args[0][0]()
+        cb.assert_called_once_with()
+
+    def test_add_callback_threadsafe_skips_a_callback_after_a_crash(self):
+        conn, _mock_conn, mock_ioloop = self._make_connection()
+        cb = MagicMock()
+        conn.add_callback_threadsafe(cb)
+        conn._ioloop_crashed = True
+        mock_ioloop.add_callback_threadsafe.call_args[0][0]()
+        cb.assert_not_called()
 
     def test_schedule_unchecked_bypasses_closed_connection_guard(self):
         """
@@ -4619,7 +4760,7 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
                 'pika.adapters.thread_safe_connection.LOGGER') as mock_logger:
             conn.add_callback_threadsafe(cb)
 
-        mock_ioloop.add_callback_threadsafe.assert_called_once_with(cb)
+        mock_ioloop.add_callback_threadsafe.assert_called_once()
         mock_logger.debug.assert_called_once()
 
     def test_channel_schedules_open_via_add_callback_threadsafe(self):
@@ -4952,6 +5093,25 @@ class ConnectionTests(_ConnectionHarness, unittest.TestCase):
         with self.assertLogs('pika.adapters.thread_safe_connection',
                              'WARNING') as logs:
             conn.close(timeout=0.01)
+        self.assertTrue(
+            any('without sending 1 accepted publishes and 7 buffered bytes' in
+                line for line in logs.output), logs.output)
+
+    def test_a_crash_reports_the_publishes_it_drops_before_the_abort(self):
+        conn, mock_conn, mock_ioloop = self._make_connection()
+        mock_conn.is_closed = False
+        mock_conn._transport.get_write_buffer_size.return_value = 7
+        _admit(conn._publish_gate, wait=False)
+
+        def abort(_reason):
+            # As the real abort does, which loses the buffered bytes.
+            mock_conn._transport = None
+
+        mock_conn._terminate_stream.side_effect = abort
+        with self.assertLogs('pika.adapters.thread_safe_connection',
+                             'WARNING') as logs:
+            self._run_ioloop_body_again(conn, mock_ioloop,
+                                        [RuntimeError('crash'), None])
         self.assertTrue(
             any('without sending 1 accepted publishes and 7 buffered bytes' in
                 line for line in logs.output), logs.output)
@@ -5777,6 +5937,24 @@ class ConnectionInitErrorPathTests(unittest.TestCase):
             with self.assertRaises(RuntimeError) as ctx:
                 Connection(parameters='params')
         self.assertIs(ctx.exception, crash)
+
+    def test_open_timeout_is_raised_even_if_the_ioloop_then_crashes(self):
+        stop_requested = threading.Event()
+
+        def start():
+            # The crash lands while __init__ joins the thread after its timeout.
+            stop_requested.wait(timeout=5)
+            raise RuntimeError('crashed during the join')
+
+        with patch('pika.adapters.thread_safe_connection.SelectConnection'
+                  ) as MockSelectConn:
+            mock_conn = MagicMock(is_closed=True)
+            mock_conn.ioloop.start.side_effect = start
+            mock_conn.ioloop.add_callback_threadsafe.side_effect = (
+                lambda _cb: stop_requested.set())
+            MockSelectConn.return_value = mock_conn
+            with self.assertRaises(TimeoutError):
+                Connection(parameters='params', timeout=0.05)
 
     def test_on_connection_open_error_invokes_user_callback(self):
         """When the broker rejects the open, the user-supplied on_open_error_callback must be called

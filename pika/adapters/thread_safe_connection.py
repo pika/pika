@@ -17,6 +17,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import enum
+import functools
 import itertools
 import logging
 import queue
@@ -36,7 +37,12 @@ if TYPE_CHECKING:
 from pika import frame, spec, validators
 from pika.adapters.select_connection import SelectConnection
 from pika.adapters.utils.io_services_utils import _AsyncTransportBase
-from pika.exceptions import AMQPConnectionError, ConnectionWrongStateError, WorkQueueFullError
+from pika.exceptions import (
+    AMQPConnectionError,
+    ConnectionClosedByClient,
+    ConnectionWrongStateError,
+    WorkQueueFullError,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -1229,6 +1235,9 @@ class Channel:
             raise ConnectionWrongStateError('connection is closing or closed')
 
         def _publish() -> None:
+            if wrapper._ioloop_crashed:
+                # The stream is aborting; reported unsent by the crash path, not as published.
+                return
             try:
                 self._channel._publish_marshaled(frames)
             except Exception:
@@ -2309,6 +2318,7 @@ class Connection:
         self._blocking_waiters: list[tuple[threading.Event,
                                            list[BaseException | None]]] = []
         self._channels: list[Channel] = []
+        self._ioloop_crashed = False
         self._publish_gate = _PublishGate(
             _AsyncTransportBase._WRITE_HIGH_WATER_BYTES)
         self._unsent_reported = False
@@ -2347,13 +2357,21 @@ class Connection:
             except BaseException as exc:
                 # Not only Exception: whatever killed the IOLoop, every blocked caller is woken so
                 # it does not hang forever (#1873).
-                reason: BaseException = exc
-                if not isinstance(exc, Exception):
+                reason: Exception
+                if isinstance(exc, Exception):
+                    reason = exc
+                else:
                     # Raised on a caller's thread, a BaseException such as SystemExit would end or
                     # interrupt that thread instead of reporting the closed connection.
                     reason = AMQPConnectionError(
                         f'IOLoop thread ended by {type(exc).__name__}')
                     reason.__cause__ = exc
+                # The first cause stands, as in the Java client: a close the application had
+                # started is reported as that close, and the crash is only logged.
+                started = getattr(self._connection, '_error', None)
+                if (self._connection.is_closing and
+                        isinstance(started, ConnectionClosedByClient)):
+                    reason = started
                 try:
                     # Recording the reason closes the gate, so a publisher it releases raises
                     # the reason (#1881). It precedes the log so a failing handler cannot skip it.
@@ -2379,10 +2397,23 @@ class Connection:
                 if not self._connected_event.is_set():
                     self._connect_error = reason
                     self._connected_event.set()
-                if not isinstance(exc, Exception):
-                    # Re-raising `exc` matters more than the cleanup.
+                self._ioloop_crashed = True
+                # Counted before the abort discards the transport and its buffered bytes.
+                with contextlib.suppress(Exception):
+                    self._warn_unsent_publishes(final=True)
+                late = self._close_after_crash(reason)
+                if not isinstance(exc, Exception) or late is not None:
+                    if late is not None and not isinstance(exc, Exception):
+                        with contextlib.suppress(Exception):
+                            LOGGER.error(
+                                '%r while closing after %r was not re-raised',
+                                late, exc)
+                    # Re-raising matters more than the cleanup.
                     self._clean_up_after_ioloop(contain=True)
-                    raise
+                    if not isinstance(exc, Exception):
+                        raise
+                    assert late is not None
+                    raise late from None
             # Every close path ends here, so this is where a dropped publish is reported.
             self._publish_gate.close()
             self._clean_up_after_ioloop(contain=False)
@@ -2434,7 +2465,8 @@ class Connection:
         # if a pool worker is mid-callback).
         self._connection.ioloop.stop()
         with self._channel_waiters_lock:
-            # A forced close may have recorded its reason first; that one stands (#1959).
+            # A forced close or a crash may have recorded its reason first; that one stands (#1959,
+            # #1875).
             if self._closed_reason is None:
                 self._record_closed_reason(reason)
             # A set event is a finished wait: its result or error stands (#1913).
@@ -2444,7 +2476,41 @@ class Connection:
                 evt.set()
             self._blocking_waiters.clear()
         if self._user_on_close_callback:
-            self._user_on_close_callback(_connection, reason)
+            reported = reason
+            if self._ioloop_crashed and self._closed_reason is not None:
+                # After a crash the recorded reason stands over what a racing close() left (#1875).
+                reported = self._closed_reason
+            self._user_on_close_callback(_connection, reported)
+
+    def _close_after_crash(self, reason: Exception) -> BaseException | None:
+        """
+        Close the transport and run the close callbacks once the IOLoop died, as a lost stream does.
+
+        Runs on the IOLoop thread once `ioloop.start()` has raised. The loop runs once more to
+        complete the close, running pika's queued work but skipping the application's (see
+        `_run_application_callback`); if it stops without closing the connection, that is logged. An
+        `Exception` raised in that run is logged; any other `BaseException` is returned.
+
+        :param reason: The recorded close reason, passed to the channel and connection callbacks.
+        :returns: The `BaseException` that ended the run, or `None`.
+        """
+        connection = self._connection
+        try:
+            if connection.is_closed:
+                return None
+            connection._terminate_stream(reason)
+            connection.ioloop.start()
+            if not connection.is_closed:
+                LOGGER.error('The IOLoop stopped before the connection closed '
+                             'after its thread ended')
+        except Exception:
+            # A failing log handler must not stop the caller's cleanup (#1913).
+            with contextlib.suppress(Exception):
+                LOGGER.exception('Failed to close the connection after the '
+                                 'IOLoop thread ended')
+        except BaseException as late:
+            return late
+        return None
 
     def _clean_up_after_ioloop(self, contain: bool) -> None:
         """
@@ -2929,7 +2995,22 @@ class Connection:
                 'add_callback_threadsafe() called from the IOLoop thread on a '
                 'closed connection; the callback may not run',
                 exc_info=True)
-        self._schedule_unchecked(callback)
+        self._schedule_unchecked(
+            functools.partial(self._run_application_callback, callback))
+
+    def _run_application_callback(self, callback) -> None:
+        """
+        Run an application callback from `add_callback_threadsafe`, unless the IOLoop crashed.
+
+        After a crash the loop runs once more to close the connection (#1875). A callback queued for
+        the dead connection is skipped then, since it could raise again or never return.
+
+        :param callback: Zero-argument callable.
+        """
+        if self._ioloop_crashed:
+            LOGGER.debug('Skipped %r, queued for a crashed IOLoop', callback)
+            return
+        callback()
 
     def _schedule_unchecked(self, callback) -> None:
         """
