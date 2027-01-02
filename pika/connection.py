@@ -451,15 +451,21 @@ class Parameters:
     def port(self, value: int) -> None:
         """
         :param value: port number of broker's listening socket
+        :raises TypeError: if *value* is a bool or cannot be converted to an int.
+        :raises ValueError: if *value* is outside 0 to 65535.
 
         """
         # bool subclasses int; port=True would silently become 1
         if isinstance(value, bool):
             raise TypeError(f'port must be an int, not bool, but got {value!r}')
         try:
-            self._port = int(value)
-        except (TypeError, ValueError):
+            port = int(value)
+        except (TypeError, ValueError, OverflowError):
             raise TypeError(f'port must be an int, but got {value!r}')
+        if not 0 <= port <= 65535:
+            raise ValueError(
+                f'port must be between 0 and 65535, but got {value!r}')
+        self._port = port
 
     @property
     def retry_delay(self) -> float:
