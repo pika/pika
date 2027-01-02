@@ -3204,6 +3204,80 @@ class ChannelCloseErrorPathTests(unittest.TestCase):
             ch.close(timeout=0.5)
         self.assertIs(ctx.exception, reason)
 
+    def test_a_second_close_that_finished_keeps_its_outcome_past_the_connection_close(
+            self):
+        # The usual way a channel is closing: Connection.close, whose CloseOk can land while the
+        # second closer is still shutting the pool down (#1913).
+        ch, raw_ch, wrapper = self._make_channel()
+        raw_ch.is_closing = True
+        close_callbacks = []
+        raw_ch.add_on_close_callback.side_effect = close_callbacks.append
+        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+        wrapper._record_closed_reason.side_effect = (
+            lambda reason: setattr(wrapper, '_closed_reason', reason))
+        connection_reason = exceptions.ConnectionClosedByClient(
+            200, 'Normal shutdown')
+
+        def connection_close_ok_lands(timeout=None):
+            Connection._on_connection_closed(wrapper, None, connection_reason)
+
+        outcome = []
+
+        def close():
+            try:
+                ch.close(timeout=5)
+                outcome.append(None)
+            except Exception as exc:
+                outcome.append(exc)
+
+        with patch.object(ch,
+                          '_shutdown_pool',
+                          side_effect=connection_close_ok_lands):
+            closer = threading.Thread(target=close, daemon=True)
+            closer.start()
+            deadline = time.monotonic() + 5
+            while not close_callbacks and time.monotonic() < deadline:
+                time.sleep(0.001)
+            close_callbacks[0](raw_ch,
+                               exceptions.ChannelClosedByClient(
+                                   200, 'Normal shutdown'))
+            closer.join(timeout=5)
+        self.assertEqual(outcome, [None])
+
+    def test_close_of_a_closing_channel_waits_for_its_close_ok(self):
+        ch, raw_ch, wrapper = self._make_channel()
+        raw_ch.is_closing = True
+        close_callbacks = []
+        raw_ch.add_on_close_callback.side_effect = close_callbacks.append
+        wrapper._schedule_unchecked.side_effect = lambda cb: cb()
+        shutdown = patch.object(ch, '_shutdown_pool').start()
+        self.addCleanup(patch.stopall)
+        outcome = []
+
+        def close():
+            try:
+                ch.close(timeout=5)
+                outcome.append(None)
+            except Exception as exc:
+                outcome.append(exc)
+
+        closer = threading.Thread(target=close)
+        closer.start()
+        self.addCleanup(closer.join, 5)
+        # The first closer's CloseOk has not arrived, so the pool must stay up.
+        retry_assertion(5)(lambda: self.assertEqual(len(close_callbacks), 1))()
+        closer.join(0.2)
+        self.assertTrue(closer.is_alive())
+        shutdown.assert_not_called()
+        raw_ch.close.assert_not_called()
+        close_callbacks[0](raw_ch,
+                           exceptions.ChannelClosedByClient(
+                               200, 'Normal shutdown'))
+        closer.join(5)
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(outcome, [None])
+        shutdown.assert_called_once()
+
     def test_close_method_raise_propagates(self):
         ch, raw_ch, wrapper = self._make_channel()
         boom = RuntimeError('close raised')
