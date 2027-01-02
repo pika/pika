@@ -1492,6 +1492,64 @@ class ChannelTests(unittest.TestCase):
         self.assertFalse(publisher.is_alive())
         wrapper._schedule_unchecked.assert_called_once()
 
+    def test_basic_publish_timeout_raises_without_sending(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        gate = wrapper._publish_gate
+        gate.set_writing_paused(True)
+        raised = []
+
+        def publish():
+            try:
+                ch.basic_publish('ex', 'rk', b'body', timeout=0.05)
+            except BaseException as exc:
+                raised.append(exc)
+
+        # On a thread, so a timeout that never fires fails here instead of hanging the suite.
+        publisher = threading.Thread(target=publish, daemon=True)
+        publisher.start()
+        publisher.join(timeout=5)
+        if publisher.is_alive():
+            gate.set_writing_paused(False)
+            self.fail('basic_publish(timeout=0.05) did not time out')
+        self.assertEqual(len(raised), 1)
+        self.assertIsInstance(raised[0], TimeoutError)
+        self.assertIn('not sent', str(raised[0]))
+        wrapper._schedule_unchecked.assert_not_called()
+        self.assertEqual(gate.pending(), (0, 0))
+        self.assertEqual(dict(gate._waiters), {})
+
+        gate.set_writing_paused(False)
+        ch.basic_publish('ex', 'rk', b'body', timeout=0.05)
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_timeout_does_not_bound_a_publish_with_room(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=0)
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_accepts_an_integer_timeout_too_large_for_a_float(
+            self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=10**400)
+        wrapper._schedule_unchecked.assert_called_once()
+
+    def test_basic_publish_refuses_a_nan_timeout(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        with self.assertRaises(ValueError):
+            ch.basic_publish('ex', 'rk', b'body', timeout=float('nan'))
+        wrapper._schedule_unchecked.assert_not_called()
+
+    def test_basic_publish_with_a_negative_timeout_does_not_wait(self):
+        ch, _raw_ch, wrapper = self._gated_channel()
+        ch.basic_publish('ex', 'rk', b'body', timeout=-1)
+        wrapper._schedule_unchecked.assert_called_once()
+        wrapper._publish_gate.set_writing_paused(True)
+        started = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            ch.basic_publish('ex', 'rk', b'body', timeout=-1)
+        self.assertLess(time.monotonic() - started, 1)
+        wrapper._schedule_unchecked.assert_called_once()
+
     def test_basic_publish_does_not_grow_close_reason_traceback(self):
         """
         Publishing into a closed connection must not accumulate frames on the shared close reason.
