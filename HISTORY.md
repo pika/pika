@@ -20,6 +20,8 @@ A NaN `timeout` on `pika.Connection` and its channels' blocking methods, or a Na
 
 Under TLS 1.3, when pika receives the broker's alert refusing the client certificate, the connection attempt now ends with `StreamLostError`, carrying the `ssl.SSLError` alert as its `__cause__`. In 1.5.2 it was reported as `IncompatibleProtocolError`, which is still what pika reports when the broker resets the connection before the alert is read (#1917).
 
+A `str` containing a lone surrogate now raises the new `UnencodableStringError`, an `AMQPError`, instead of `UnicodeEncodeError` when it is a field-table key or value, or a short-string method argument or property such as `exchange`, `routing_key`, `queue`, `consumer_tag` or `content_type`. It is not a `ValueError`, so update any handler that catches `UnicodeEncodeError`, `UnicodeError` or `ValueError` around a publish, another channel method or `client_properties`. A `str` message body still raises `UnicodeEncodeError` (#1940).
+
 ## Upgrading to 1.5.2
 
 Four changes are worth reading before you upgrade. Each turns a call that failed late, or brought down the connection, into an error raised where the call is made.

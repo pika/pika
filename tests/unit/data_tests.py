@@ -305,6 +305,30 @@ class DataTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, 'short string.*not int'):
             data.encode_table([], {1: 'a'})
 
+    def test_lone_surrogate_string_raises_unencodable_string_error(self):
+        # A lone surrogate has no UTF-8 encoding; it must surface as an
+        # AMQPError, not a bare UnicodeEncodeError, as a value or a key.
+        for encode in (
+                lambda: data.encode_value([], '\ud800'),
+                lambda: data.encode_table([], {'k': '\ud800'}),
+                lambda: data.encode_table([], {'\ud800': 1}),
+                lambda: data.encode_short_string([], '\ud800'),
+        ):
+            with self.assertRaises(exceptions.UnencodableStringError) as raised:
+                encode()
+            self.assertIsInstance(raised.exception, exceptions.AMQPError)
+            # The error text itself must be encodable, so logging it is safe.
+            str(raised.exception).encode('utf-8')
+
+    def test_received_timestamp_at_or_above_2_to_63_cannot_be_resent(self):
+        # Such a 'T' decodes to a plain int (see decode_value); resending it
+        # raises the documented UnencodableLongError, since no field-table
+        # integer type holds it.
+        value, _ = data.decode_value(b'T' + struct.pack('>Q', 2**63), 0)
+        self.assertEqual(value, 2**63)
+        self.assertRaises(exceptions.UnencodableLongError, data.encode_value,
+                          [], value)
+
     def test_encode_raises(self):
         self.assertRaises(exceptions.UnsupportedAMQPFieldException,
                           data.encode_table, [], {'foo': {1, 2, 3}})
