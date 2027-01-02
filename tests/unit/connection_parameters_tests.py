@@ -1022,6 +1022,13 @@ class URLParametersTests(ParametersTestsBase):
         self.assertEqual(parameters.credentials.username, '')
         self.assertEqual(parameters.credentials.password, '')
 
+    def test_blank_query_values_are_rejected(self):
+        for query in ('heartbeat=', 'heartbeat', 'locale=',
+                      'client_properties=', 'ssl_options=', 'tcp_options=',
+                      'unknown_param=', 'heartbeat=&heartbeat=10'):
+            with self.subTest(query=query), self.assertRaises(ValueError):
+                pika.URLParameters('amqp://host/?' + query)
+
     def test_url_decodes_username_and_password(self):
         username = '@@@@'
         password = '////'
